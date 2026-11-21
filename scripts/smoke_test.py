@@ -645,6 +645,22 @@ def main() -> int:
 
         print("-- 任务与幂等 --")
         did = s2["draws"][0]["id"]
+        # 回归：清库曾漏清 job_snapshots，留下孤儿；SQLite rowid 复用后新 Job
+        # 拿到相同 id 撞 ix_job_snapshots_job_id，提交任务 500。写入改幂等后应覆盖。
+        import sqlite3 as _sq2
+        _c2 = _sq2.connect(str(SMOKE_DB))
+        _next_job = _c2.execute(
+            "select coalesce(max(id), 0) + 1 from generation_jobs").fetchone()[0]
+        _c2.execute(
+            "insert into job_snapshots(job_id, workflow, profile_json, prompt, negative, seed, created_at) "
+            "values (?, 'anima.json', '{}', '', '', NULL, '2026-01-01 00:00:00')", (_next_job,))
+        _c2.commit()
+        _c2.close()
+        orphan_job = c.post("/api/jobs", json={"draw_ids": [did], "force": True})
+        check("孤儿 job_snapshots 不阻断提交任务（幂等覆盖）",
+              orphan_job.status_code == 200 and orphan_job.json().get("ok"),
+              f"HTTP {orphan_job.status_code}")
+
         j1 = c.post("/api/jobs", json={"draw_ids": [did]}).json()["data"]
         job_id = j1["created"][0] if j1["created"] else j1["reused"][0]
         final = wait_job(c, job_id)
@@ -1001,12 +1017,43 @@ def main() -> int:
               and "shutil.rmtree" not in reset_src)
         check("概念索引可全量重建", "rebuild(" in rebuild_src)
         clean_src = (ROOT / "scripts" / "clean_db.py").read_text(encoding="utf-8")
-        check("清库清单包含 slot_extras（防孤儿行复发）",
-              '("slot_extras"' in clean_src)
+        check("清库是反向白名单（新增表自动纳入 clean all）",
+              "def clear_tables(" in clean_src
+              and "KEEP_TABLES" in clean_src
+              and "pragma foreign_keys=OFF" in clean_src)
+        check("清库有零残留校验闸门",
+              "leftover" in clean_src and "return 3" in clean_src)
         check("孤儿行修复脚本可 dry-run 且先备份",
               (ROOT / "scripts" / "repair_slot_extras.py").is_file()
               and "--apply" in (ROOT / "scripts" / "repair_slot_extras.py").read_text(
                   encoding="utf-8"))
+
+        # 真实跑一次 clean_db --yes：临时副本里造一张运行表数据 + 一张孤儿表，
+        # 清完除白名单外必须全部归零（防止又漏表）。
+        import subprocess as _sp
+        clean_run = _sp.run(
+            [sys.executable, str(ROOT / "scripts" / "clean_db.py"),
+             "--db", str(SMOKE_DB), "--yes", "--no-vacuum", "--keep-images",
+             "--archive-dir", str(SMOKE_DIR / "archive")],
+            capture_output=True, text=True, timeout=120)
+        check("clean_db.py 执行成功（反向白名单清库）",
+              clean_run.returncode == 0,
+              (clean_run.stdout + clean_run.stderr)[-200:])
+        if clean_run.returncode == 0:
+            import sqlite3 as _sq
+            _cc = _sq.connect(SMOKE_DB)
+            keep = {"pools", "pool_items", "pool_facets", "pool_item_facets",
+                    "pool_absorption", "recipes", "gen_profiles",
+                    "profile_params", "import_batches", "alembic_version"}
+            all_tables = [r[0] for r in _cc.execute(
+                "select name from sqlite_master where type='table' "
+                "and name not like 'sqlite_%'")]
+            dirty = [(t, _cc.execute(f'select count(*) from "{t}"').fetchone()[0])
+                     for t in all_tables if t not in keep
+                     and _cc.execute(f'select count(*) from "{t}"').fetchone()[0] > 0]
+            _cc.close()
+            check("清库后白名单外所有表归零（job_snapshots/slot_extras 等）",
+                  not dirty, str(dirty))
         check("归档目录不入库",
               "data/archive/" in (ROOT / ".gitignore").read_text(encoding="utf-8"))
         mig = (ROOT / "backend" / "migrations" / "versions" /

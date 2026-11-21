@@ -77,6 +77,11 @@ def submit_jobs(db: Session, draw_ids: list[int], *,
         db.flush()
         # 参数快照写在这个 Job 上，而不是 session 上——这样同一 Draw 用不同
         # workflow 或不同提示词重跑时，每个 Job 都带着自己当时的真实参数（修复假覆盖）。
+        # 幂等覆盖：清库曾漏清 job_snapshots 留下孤儿，SQLite 复用 rowid 后新 Job
+        # 拿到相同 id 会撞 ix_job_snapshots_job_id 让提交任务 500。先删同 job_id 旧行，
+        # 库里有没有残留都不影响。
+        db.query(JobSnapshot).filter(JobSnapshot.job_id == row.id).delete(
+            synchronize_session=False)
         db.add(JobSnapshot(
             job_id=row.id,
             workflow=str(profile.get("workflow") or "sdxl_minimal.json"),

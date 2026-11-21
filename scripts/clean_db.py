@@ -35,36 +35,42 @@ ROOT = Path(__file__).resolve().parents[1]
 
 IMG_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
-# 子表在前、父表在后：SQLite 即使没开 foreign_keys，顺序对也不会有悬挂引用。
-CLEAR_TABLES = [
-    ("concept_images", "概念↔图"),
-    ("concepts", "概念（从图反查出来的索引）"),
-    ("image_assets", "图片产出记录"),
-    ("images", "图片"),
-    ("generation_jobs", "生成任务"),
-    # slot_extras 的 slot_id 是 draw_slots / session_recipe_slots 的主键，
-    # 但不带外键级联。漏清它会在主表清空后留下孤儿行；SQLite 复用 rowid 时
-    # 新槽位撞 uq_slot_extra(slot_kind, slot_id)，建会话直接 500。必须先清。
-    ("slot_extras", "槽位扩展（意群/三态/锁定）"),
-    ("draw_slot_tags", "抽卡槽位词条"),
-    ("draw_slots", "抽卡槽位"),
-    ("draws", "抽卡"),
-    ("session_recipe_slots", "会话配方快照槽位"),
-    ("session_recipes", "会话配方快照"),
-    ("draw_profiles", "会话参数快照"),
-    ("draw_sessions", "抽卡会话"),
-    ("event_logs", "事件日志"),
-]
+# 反向口径：只声明「必须保留」的配置表，库里其余表一律视为运行数据清空。
+# 这样新增业务表（job_snapshots / slot_extras / 以后的任何表）自动纳入 clean all，
+# 不再靠手工往清单里补——清单式维护已经连续漏了 slot_extras 和 job_snapshots，
+# 两次都是 rowid 复用后撞 UNIQUE 让接口 500。白名单是唯一需要人工维护的东西。
+KEEP_TABLES = {
+    "pools": "池定义",
+    "pool_items": "池内词条（字典，重建要几十秒，绝不能丢）",
+    "pool_facets": "池内切片定义（可选字典）",
+    "pool_item_facets": "词条↔切片关联（可选字典）",
+    "pool_absorption": "细池收编映射（可选字典）",
+    "recipes": "配方（含自建）",
+    "gen_profiles": "参数预设：checkpoint / LoRA / 采样参数",
+    "profile_params": "预设的分 workflow 专有参数",
+    "import_batches": "字典导入批次",
+    "alembic_version": "迁移版本",
+}
 
-# 显式列出「不会被清」的东西：用户看输出就知道配置还在，不用去翻代码。
-KEEP_TABLES = [
-    ("pools", "池定义"),
-    ("pool_items", "池内词条（字典，重建要几十秒，绝不能丢）"),
-    ("recipes", "配方（含自建）"),
-    ("gen_profiles", "参数预设：checkpoint / LoRA / 采样参数"),
-    ("import_batches", "字典导入批次"),
-    ("alembic_version", "迁移版本"),
-]
+
+def clear_tables(con: sqlite3.Connection) -> list[str]:
+    """当前库里除白名单外的所有表，按子表优先排序（父表靠后）。
+
+    清库时外键已关闭（全删不依赖 CASCADE），顺序对结果无影响；仍按父表靠后
+    排，只为输出可读 + 万一将来改回开外键时不会立刻炸。
+    """
+    names = [r[0] for r in con.execute(
+        "select name from sqlite_master where type='table' "
+        "and name not like 'sqlite_%'")]
+    targets = [n for n in names if n not in KEEP_TABLES]
+    # 父表（被引用）排后面：child.first
+    parents = set()
+    for n in targets:
+        for fk in con.execute(f'pragma foreign_key_list("{n}")'):
+            if fk[2] in targets:
+                parents.add(fk[2])
+    targets.sort(key=lambda n: (n in parents, n))
+    return targets
 
 
 def db_path_from_env() -> Path:
@@ -109,6 +115,8 @@ def main() -> int:
     ap.add_argument("--yes", action="store_true", help="真的执行（不加只打印清单）")
     ap.add_argument("--keep-images", action="store_true", help="只清库，图片留在原地")
     ap.add_argument("--no-vacuum", action="store_true", help="跳过 VACUUM（服务在跑时可跳过）")
+    ap.add_argument("--archive-dir", default="",
+                    help="备份/归档根目录，默认 data/archive；冒烟测试指向临时目录以零污染正式目录")
     args = ap.parse_args()
 
     db = Path(args.db) if args.db else db_path_from_env()
@@ -120,6 +128,11 @@ def main() -> int:
 
     con = sqlite3.connect(db)
     try:
+        # 关外键：clean all 要把白名单外的表全删光，不依赖 CASCADE、也不在乎
+        # 父子顺序；开着外键反而会被 NO ACTION 约束（如 images→generation_jobs）
+        # 挡住删除。孤儿不会因此产生——反向白名单保证每张运行表都 delete 一遍，
+        # 后面的零残留校验会兜底。
+        con.execute("pragma foreign_keys=OFF")
         # 指错库的兜底：字典表必须存在且有内容，否则多半不是这个项目的库。
         names = {r[0] for r in con.execute(
             "select name from sqlite_master where type='table'")}
@@ -132,23 +145,28 @@ def main() -> int:
             return 2
 
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        archive = ROOT / "data" / "archive" / f"clean-{stamp}"
+        archive_root = (Path(args.archive_dir) if args.archive_dir
+                        else ROOT / "data" / "archive")
+        if not archive_root.is_absolute():
+            archive_root = ROOT / archive_root
+        archive = archive_root / f"clean-{stamp}"
         files = [] if args.keep_images else scan_images()
 
         print(f"[clean] 库        : {db}")
         print(f"[clean] 归档目录  : {archive}")
         print()
-        print("将要清空（运行数据）：")
+        targets = clear_tables(con)
+        print("将要清空（运行数据 = 库里除白名单外的所有表）：")
         total = 0
-        for table, desc in CLEAR_TABLES:
+        for table in targets:
             n = count_rows(con, table)
             if n:
                 total += n
-            print(f"  {n:>7} 行  {table:<22} {desc}")
-        print(f"  {total:>7} 行  合计")
+            print(f"  {n:>7} 行  {table}")
+        print(f"  {total:>7} 行  合计（{len(targets)} 张表）")
         print()
-        print("保留不动（字典与配置）：")
-        for table, desc in KEEP_TABLES:
+        print("保留不动（字典与配置白名单）：")
+        for table, desc in KEEP_TABLES.items():
             print(f"  {count_rows(con, table):>7} 行  {table:<22} {desc}")
         print()
         if args.keep_images:
@@ -185,11 +203,21 @@ def main() -> int:
             print(f"[clean] 已归档图片 {moved}/{len(files)} 个")
 
         # ---- 3. 删行（一个事务，失败全回滚）----
+        # 外键已关闭，逐表 DELETE；targets 已覆盖白名单外所有表，顺序不影响结果。
         with con:
-            for table, _ in CLEAR_TABLES:
+            for table in targets:
                 con.execute(f'delete from "{table}"')
         con.execute("pragma wal_checkpoint(truncate)")
-        print("[clean] 运行数据已清空")
+
+        # ---- 3b. clean all 校验：白名单外必须一张不剩 ----
+        # 这是防「又漏一张表」的闸门：将来有人加新表又忘了归类，这里会直接报错，
+        # 而不是等 rowid 复用后以 UNIQUE 冲突的形式在接口层暴雷。
+        leftover = [(t, count_rows(con, t)) for t in clear_tables(con)
+                    if count_rows(con, t) > 0]
+        if leftover:
+            print(f"[clean] 失败：以下运行表未清空（可能被外键挡住）：{leftover}")
+            return 3
+        print(f"[clean] 运行数据已清空（{len(targets)} 张表校验为零）")
 
         # ---- 4. 压实 ----
         if not args.no_vacuum:
@@ -201,7 +229,7 @@ def main() -> int:
 
         print()
         print("清空后：")
-        for table, _ in CLEAR_TABLES[:4]:
+        for table in targets[:4]:
             print(f"  {count_rows(con, table):>7} 行  {table}")
         print(f"  库体积 {db.stat().st_size / 1048576:.1f} MB")
         print(f"\n[clean] 完成。回滚：把 {archive} 下的文件按相对路径搬回原处。")

@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""清理 slot_extras 孤儿行（清库脚本曾漏清它留下的无主数据）。
+"""清理所有外键孤儿行（清库脚本曾漏清关联表留下的无主数据）。
 
-背景：slot_extras.slot_id 指向 draw_slots / session_recipe_slots 的主键，
-但不是外键、无级联。老库清库时只清了主表，slot_extras 留下成千上万条孤儿行；
-SQLite 主键不带 AUTOINCREMENT、rowid 复用后，新槽位拿到相同 id 会撞
-uq_slot_extra(slot_kind, slot_id)，建会话直接 500。
+背景：老版 clean_db 用清单式清空，连续漏了 slot_extras 和 job_snapshots。
+主表清空后子表残留孤儿；SQLite 主键不带 AUTOINCREMENT、rowid 复用后，
+新行拿到相同 id 撞 uq_slot_extra / ix_job_snapshots_job_id，接口直接 500。
+
+本脚本按「外键关系 + slot_extras 特殊语义」自动找出所有孤儿：
+  * 外键子表：子表.外键列 的值在父表主键里不存在 → 孤儿；
+  * slot_extras：slot_kind 决定它引用哪张主表（该字段本身不是外键）。
 
 用法：
   python scripts/repair_slot_extras.py            # 只看清单，不删（默认）
   python scripts/repair_slot_extras.py --apply    # 备份后真删
 
-只删「主表里已不存在对应 slot」的孤儿行，绝不碰仍被引用的记录。
+只删「父表里已不存在对应记录」的孤儿，绝不碰仍被引用的行。默认 dry-run。
 """
 from __future__ import annotations
 
@@ -25,27 +28,78 @@ sys.path.insert(0, str(ROOT))
 
 from backend.app.config import get_settings, load_dotenv  # noqa: E402
 
-# (slot_kind, 主表名)：这两个 kind 的 slot_id 必须能在主表里找到
-SOURCE_TABLES = (
-    ("session_recipe", "session_recipe_slots"),
-    ("draw", "draw_slots"),
-)
+# slot_extras.slot_id 不是外键，按 slot_kind 决定它引用哪张主表
+SLOT_EXTRA_SOURCES = {
+    "session_recipe": "session_recipe_slots",
+    "draw": "draw_slots",
+}
 
 
-def orphan_rows(con: sqlite3.Connection) -> list[tuple[str, int]]:
-    """返回 (slot_kind, slot_id) 孤儿清单，按 kind/id 排序。"""
-    out: list[tuple[str, int]] = []
-    for kind, table in SOURCE_TABLES:
-        rows = con.execute(
-            f'select distinct e.slot_id from slot_extras e '
-            f'where e.slot_kind=? and e.slot_id not in (select id from "{table}") '
-            f'order by e.slot_id', (kind,)).fetchall()
-        out.extend((kind, int(r[0])) for r in rows)
+def find_orphans(con: sqlite3.Connection) -> list[tuple[str, str, int]]:
+    """返回 (子表, 说明, 孤儿行数)，只列有孤儿的表。"""
+    out: list[tuple[str, str, int]] = []
+    tables = [r[0] for r in con.execute(
+        "select name from sqlite_master where type='table' "
+        "and name not like 'sqlite_%'")]
+
+    # 1) 真正的外键关系
+    for table in tables:
+        for fk in con.execute(f'pragma foreign_key_list("{table}")'):
+            child_col, parent, parent_col = fk[3], fk[2], fk[4]
+            if parent not in tables:
+                continue
+            try:
+                n = con.execute(
+                    f'select count(*) from "{table}" where "{child_col}" is not null '
+                    f'and "{child_col}" not in (select "{parent_col}" from "{parent}")'
+                ).fetchone()[0]
+            except sqlite3.Error:
+                continue
+            if n:
+                out.append((table, f"{child_col} → {parent}.{parent_col}", n))
+
+    # 2) slot_extras 的伪外键
+    for kind, parent in SLOT_EXTRA_SOURCES.items():
+        if parent not in tables:
+            continue
+        n = con.execute(
+            'select count(*) from slot_extras where slot_kind=? and slot_id not in '
+            f'(select id from "{parent}")', (kind,)).fetchone()[0]
+        if n:
+            out.append(("slot_extras", f"slot_kind={kind} → {parent}.id", n))
+
     return out
 
 
+def delete_orphans(con: sqlite3.Connection) -> int:
+    """删除所有孤儿行，返回删除条数。"""
+    removed = 0
+    tables = [r[0] for r in con.execute(
+        "select name from sqlite_master where type='table' "
+        "and name not like 'sqlite_%'")]
+    for table in tables:
+        for fk in con.execute(f'pragma foreign_key_list("{table}")'):
+            child_col, parent, parent_col = fk[3], fk[2], fk[4]
+            if parent not in tables:
+                continue
+            try:
+                cur = con.execute(
+                    f'delete from "{table}" where "{child_col}" is not null '
+                    f'and "{child_col}" not in (select "{parent_col}" from "{parent}")')
+                removed += cur.rowcount
+            except sqlite3.Error:
+                pass
+    for kind, parent in SLOT_EXTRA_SOURCES.items():
+        if parent in tables:
+            cur = con.execute(
+                'delete from slot_extras where slot_kind=? and slot_id not in '
+                f'(select id from "{parent}")', (kind,))
+            removed += cur.rowcount
+    return removed
+
+
 def main() -> int:
-    ap = argparse.ArgumentParser(description="清理 slot_extras 孤儿行")
+    ap = argparse.ArgumentParser(description="清理所有外键孤儿行")
     ap.add_argument("--apply", action="store_true", help="备份后真删；默认只预览")
     args = ap.parse_args()
 
@@ -60,13 +114,10 @@ def main() -> int:
 
     con = sqlite3.connect(db)
     try:
-        total = con.execute("select count(*) from slot_extras").fetchone()[0]
-        orphans = orphan_rows(con)
-        print(f"[repair] slot_extras 共 {total} 行，其中孤儿 {len(orphans)} 个：")
-        for kind, sid in orphans[:20]:
-            print(f"  {kind:16} slot_id={sid}")
-        if len(orphans) > 20:
-            print(f"  ... 其余 {len(orphans) - 20} 个省略")
+        orphans = find_orphans(con)
+        print(f"[repair] 发现 {len(orphans)} 组孤儿行：")
+        for table, desc, n in orphans:
+            print(f"  {table:<24} {desc:<44} {n} 行")
         if not orphans:
             print("[repair] 无孤儿，无需修复。")
             return 0
@@ -79,19 +130,13 @@ def main() -> int:
         dest = backup_dir / f"gacha_before_repair_{datetime.now():%Y%m%d_%H%M%S}.db"
         with sqlite3.connect(dest) as out:
             con.backup(out)
-        print(f"[repair] 已备份: {dest} ({dest.stat().st_size / 1024:.0f} KB)")
+        print(f"\n[repair] 已备份: {dest} ({dest.stat().st_size / 1024:.0f} KB)")
 
-        removed = 0
         with con:
-            for kind, _table in SOURCE_TABLES:
-                cur = con.execute(
-                    'delete from slot_extras where slot_kind=? and slot_id not in '
-                    '(select id from "%s")' %
-                    dict(SOURCE_TABLES)[kind], (kind,))
-                removed += cur.rowcount
+            removed = delete_orphans(con)
         print(f"[repair] 已删除 {removed} 条孤儿行")
-        left = con.execute("select count(*) from slot_extras").fetchone()[0]
-        print(f"[repair] slot_extras 现有 {left} 行")
+        left = find_orphans(con)
+        print(f"[repair] 清理后孤儿组数: {len(left)}")
         print(f"[repair] 回滚：python scripts/backup_db.py --restore {dest.name}")
         return 0
     finally:
