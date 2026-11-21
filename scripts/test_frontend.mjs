@@ -925,6 +925,10 @@ const cases = [
     }
     assert.doesNotMatch(settings, /optionsWithCurrent\(state\.models\?\.checkpoints/,
       '设置页不能把候选写死成 models/checkpoints（否则纯 UNet 模型选不到）');
+    // 模型枚举拉取失败（服务停 / ComfyUI 离线）时不能静默留个空下拉——
+    // 2026-11-21 用户截图「我都没模型选择」，根因是服务没起但前端没提示。
+    assert.match(settings, /ckptEmpty/, '设置页空模型列表要显式提示，不能静默变空');
+    assert.match(settings, /v-if="ckptEmpty"/, '空模型提示要真的渲染到模板');
     const py = readFileSync(new URL('../backend/app/services/comfy.py', import.meta.url), 'utf8');
     assert.match(py, /UNETLoader", "unet_name"/, '后端要单独枚举 UNet 列表');
     const wf = readFileSync(new URL('../backend/app/core/workflow.py', import.meta.url), 'utf8');

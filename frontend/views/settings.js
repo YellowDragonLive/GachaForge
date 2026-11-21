@@ -69,6 +69,9 @@ const SettingsView = defineComponent({
     const ckptKind = computed(() => ckptPoolKey(state, draft.workflow));
     const checkpointOptions = computed(() =>
       optionsWithCurrent(state.models?.[ckptKind.value] || [], draft.checkpoint));
+    // 模型列表拉取失败（服务没起 / ComfyUI 离线）时下拉会只剩一个「留空」选项。
+    // 过去这里静默变空，用户以为「模型被删了」——把失败状态显式说出来。
+    const ckptEmpty = computed(() => !(state.models?.[ckptKind.value] || []).length);
     const loraOptions = computed(() => loraOptionList(loraFiles.value, loras));
     const comfyText = computed(() => {
       if (!comfyState.online) return '离线';
@@ -77,7 +80,7 @@ const SettingsView = defineComponent({
 
     return {
       draft, loras, loraPick, loraWeight, token, profiles, loraFiles,
-      sys, comfyState, comfyText, wfChoices, wfHint, anima, ckptKind,
+      sys, comfyState, comfyText, wfChoices, wfHint, anima, ckptKind, ckptEmpty,
       samplerOptions, schedulerOptions, checkpointOptions, loraOptions, cut,
       pickValue: computed(() => (draft.id == null ? '' : String(draft.id))),
       /**
@@ -199,6 +202,10 @@ const SettingsView = defineComponent({
               <option v-for="m in checkpointOptions" :key="m" :value="m">{{ m }}</option>
             </select>
             <span class="hint" data-qf-count="pCheckpoint"></span>
+          </div>
+          <div class="hint" v-if="ckptEmpty" style="color:#d9534f;margin-top:4px">
+            模型列表未载入：请确认服务与 ComfyUI（8188）都已启动，然后点左栏「刷新状态」重试；
+            或展开下方「手动填写 ckpt 文件名」。模型本身没丢，只是这次没拉到枚举。
           </div>
           <details class="advanced"><summary>手动填写 ckpt 文件名（一般不需要）</summary>
             <input type="text" v-model="draft.checkpointFree" placeholder="或手动填写 ckpt 文件名"
