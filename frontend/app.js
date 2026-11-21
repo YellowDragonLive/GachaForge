@@ -144,6 +144,7 @@ function onInput(e) {
   if (t.id?.startsWith('prompt_')) {
     const d = state.draws.find((x) => x.id === Number(t.id.slice(7)));
     if (d) d.prompt = t.value;   // 切视图重绘时不丢编辑内容
+    t.dataset.edited = '1';      // 手改过的框：生成状态刷新不再覆盖（编辑只影响复制）
   }
 }
 

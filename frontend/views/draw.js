@@ -14,6 +14,12 @@ import { SAMPLERS, SCHEDULERS, ckptPoolKey, modelExtraFields, profileDraft, tuni
 // 抽卡台视图：装配结果 → 一抽 → 任务提交 → 结果卡就地更新。
 // 意群装配面板在 features/assembly.js，这里只负责「抽」与「看结果」。
 
+/** 结果卡展示用的 prompt：优先这次生成真正用的完整词（含预设正/负前缀），
+ *  没有 Job（还没生成）时才回落抽卡原文。 */
+export function promptForDraw(d) {
+  return state.drawPrompts?.[d.id]?.prompt || d.prompt;
+}
+
 // ---------------- 抽卡台 ----------------
 export function drawForm() {
   const f = state.form;
@@ -259,9 +265,9 @@ export function drawCard(d) {
     </header>
     <div class="card-state" data-state-for="${d.id}">${drawStateHtml(d)}</div>
     <details class="card-prompt">
-      <summary>prompt 快照 · ${esc(cut(d.prompt, 52))}</summary>
-      <textarea data-prompt="${d.id}" id="prompt_${d.id}">${esc(d.prompt)}</textarea>
-      <div class="hint">编辑只影响复制，生图始终按抽卡时的快照执行（同 seed 可复现）。</div>
+      <summary>prompt 快照 · ${esc(cut(promptForDraw(d), 52))}</summary>
+      <textarea data-prompt="${d.id}" id="prompt_${d.id}">${esc(promptForDraw(d))}</textarea>
+      <div class="hint">这里显示这次生成真正用的完整提示词（含预设正/负前缀）；改预设重跑后会更新。编辑只影响复制，不改变已生成的图。</div>
     </details>
     <div class="quest-loadout">
       <span class="quest-loadout-k">本抽装配${lockedN ? ` · ${lockedN} 项锁定` : ''}</span>
@@ -325,6 +331,15 @@ export function updateDrawCard(id) {
   if (!card || !d) return;
   const box = card.querySelector('[data-state-for]');
   if (box) box.innerHTML = drawStateHtml(d);
+  // 生成完成后把 prompt 框同步成「真正生成用的完整词」（含预设前缀）。
+  // 用户手改过的框不覆盖——编辑只影响复制。
+  const ta = card.querySelector(`#prompt_${did}`);
+  if (ta && ta.dataset.edited !== '1') {
+    const full = promptForDraw(d);
+    if (ta.value !== full) ta.value = full;
+    const summary = card.querySelector('.card-prompt summary');
+    if (summary) summary.textContent = 'prompt 快照 · ' + cut(full, 52);
+  }
   // 徽标与卡片描边一起刷新：状态变化要整张卡都在说同一件事
   const st = questState(d);
   card.dataset.status = st.key;
@@ -354,6 +369,11 @@ export async function refreshDrawStates(ids) {
     if (row.job) state.drawJobs[row.draw_id] = row.job;
     if (Array.isArray(row.images) && row.images.length) {
       state.drawImages[row.draw_id] = row.images;
+    }
+    if (row.gen_prompt) {
+      state.drawPrompts[row.draw_id] = {
+        prompt: row.gen_prompt, negative: row.gen_negative || '',
+      };
     }
   }
   if (state.view === 'draw') list.forEach(updateDrawCard);
@@ -421,7 +441,7 @@ export async function doDraw({ generate = false } = {}) {
   state.session = data; state.draws = data.draws;
   state.warnings = data.warnings || [];
   // 新批次：清掉上一批的卡片状态，避免同 id 撞车显示旧图
-  state.drawJobs = {}; state.drawImages = {};
+  state.drawJobs = {}; state.drawImages = {}; state.drawPrompts = {};
   sessionStorage.setItem(LAST_SESSION_KEY, String(data.session_id));
   await renderDraw();
   // 草稿收编的结果必须说出来：加了什么、跳过了什么，用户才能判断图为什么这样。

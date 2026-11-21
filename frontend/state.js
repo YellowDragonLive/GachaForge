@@ -22,8 +22,8 @@ export function createState() {
     recipes: [], profiles: [], pools: [], batches: [], jobs: [], images: [],
     config: {}, comfy: {}, models: {}, session: null, draws: [], warnings: [],
     view: 'draw', editingRecipe: null, openPool: null,
-    // 结果卡片内联状态：draw_id → 最新任务 / 已出图片
-    drawJobs: {}, drawImages: {},
+    // 结果卡片内联状态：draw_id → 最新任务 / 已出图片 / 生成真正用的词（含预设前缀）
+    drawJobs: {}, drawImages: {}, drawPrompts: {},
     tuning: false, tuneDraft: null, settingsPid: null,
     gallery: { favorite: '', origin: '', min_rating: 0 },
     // 装配：人数 = 人物卡张数；所有格子默认关闭（白纸起步）

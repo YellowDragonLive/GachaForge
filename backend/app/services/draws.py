@@ -21,7 +21,7 @@ from ..core import recipes as recipe_core
 from ..core.pools import apply_filter_spec, build_prompt, draw_pull, pick_pools
 from ..errors import BadRequestError, ConflictError, NotFoundError
 from ..models import (Draw, DrawSession, DrawSlot, DrawSlotTag, GenProfile,
-                      GenerationJob, Image, ImageAsset, Pool, Recipe,
+                      GenerationJob, JobSnapshot, Image, ImageAsset, Pool, Recipe,
                       SessionLora, SessionProfile, SessionRecipe,
                       SessionRecipeSlot, ProfileParam, SlotExtra)
 from . import pools as pool_svc
@@ -660,6 +660,15 @@ def draw_states(db: Session, draw_ids: list[int]) -> list[dict]:
     for job in jobs:
         latest.setdefault(job.draw_id, job)
 
+    # 每张卡「这次生成真正用的」完整提示词（含预设正/负前缀），从该 draw 最新
+    # Job 的快照取。draw.prompt 只是抽卡原文，不含预设前缀——结果卡若只显示原文，
+    # 用户会以为正向词没进去。没有 Job（还没生成）时前端继续用抽卡原文。
+    snapshots: dict[int, JobSnapshot] = {}
+    if latest:
+        jids = [j.id for j in latest.values()]
+        for snap in db.scalars(select(JobSnapshot).where(JobSnapshot.job_id.in_(jids))).all():
+            snapshots[snap.job_id] = snap
+
     rows = db.execute(
         select(Image, ImageAsset)
         .join(ImageAsset, ImageAsset.image_id == Image.id)
@@ -672,9 +681,17 @@ def draw_states(db: Session, draw_ids: list[int]) -> list[dict]:
             "rating": img.rating, "favorite": bool(img.favorite),
         })
 
+    def gen_prompt(draw_id: int) -> dict:
+        job = latest.get(draw_id)
+        snap = snapshots.get(job.id) if job else None
+        if not snap:
+            return {}
+        return {"gen_prompt": snap.prompt, "gen_negative": snap.negative}
+
     return [{"draw_id": did,
              "job": job_out(latest[did]) if did in latest else None,
-             "images": images.get(did, [])} for did in ids]
+             "images": images.get(did, []),
+             **gen_prompt(did)} for did in ids]
 
 
 def preview_recipe(db: Session, definition: dict, *, pulls: int = 3,

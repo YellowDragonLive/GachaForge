@@ -719,6 +719,13 @@ def main() -> int:
             check("底层抽卡文本不被预设前缀污染",
                   not base_prompt.startswith("solo, anima prefix"),
                   base_prompt[:40])
+            # 结果卡显示的是「这次生成真正用的完整词」，不能只显示抽卡原文，
+            # 否则用户会以为正向词没进去（截图报错场景）。
+            st3 = c.get(f"/api/draws/status?draw_ids={did}").json()["data"][0]
+            check("状态接口回传生成用的完整 prompt（含预设前缀）",
+                  st3.get("gen_prompt", "").startswith("solo, anima prefix")
+                  and st3.get("gen_negative") == "anima negative",
+                  f"gen_prompt={st3.get('gen_prompt', '')[:40]}")
             check("workflow 不同 → 幂等键不同，两个任务共存",
                   jid3 != job_id)
 
@@ -1054,6 +1061,26 @@ def main() -> int:
             _cc.close()
             check("清库后白名单外所有表归零（job_snapshots/slot_extras 等）",
                   not dirty, str(dirty))
+        # start_app.bat：只启前后端，完全不碰 ComfyUI（用户要求的固定入口）
+        app_bat = ROOT / "scripts" / "start_app.bat"
+        if app_bat.is_file():
+            ab = app_bat.read_text(encoding="utf-8")
+            raw = app_bat.read_bytes()
+            # 只看真正执行的命令（剥掉 REM 注释：注释里会出现这些词说明「这里不做」）
+            code_lines = [ln for ln in ab.splitlines()
+                          if not ln.strip().upper().startswith("REM")]
+            code = "\n".join(code_lines)
+            check("start_app.bat 只启前后端、不碰 ComfyUI",
+                  "probe_comfy" not in code and "run_nvidia_gpu.bat" not in code
+                  and "link_unet_models" not in code
+                  and "scripts\\run_server.py" in code
+                  and "probe_server.py --kill" in code)
+            check("start_app.bat 是 CRLF 行尾（cmd 才不会拆错多行块）",
+                  raw.count(b"\r\n") > 0
+                  and raw.count(b"\n") == raw.count(b"\r\n"))
+        else:
+            check("start_app.bat 只启前后端、不碰 ComfyUI", False, "文件不存在")
+            check("start_app.bat 是 CRLF 行尾（cmd 才不会拆错多行块）", False, "文件不存在")
         check("归档目录不入库",
               "data/archive/" in (ROOT / ".gitignore").read_text(encoding="utf-8"))
         mig = (ROOT / "backend" / "migrations" / "versions" /
