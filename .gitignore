@@ -39,9 +39,10 @@ logs/
 # 克隆的第三方词卡库
 vendor/
 
-# 虚拟环境
+# 虚拟环境 / 项目自带 Python 运行时（由 scripts/localize_runtime.py 复制，体积大不进 git）
 .venv/
 venv/
+runtime/
 
 # UI 截图验收产物（node scripts/ui_shot.mjs）
 temp/

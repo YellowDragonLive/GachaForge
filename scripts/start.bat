@@ -15,15 +15,19 @@ if not exist ".env" (
   echo [start] .env created from .env.example
 )
 
-REM Pick the Python that ALREADY has the core deps. Double-click resolves python
-REM from the system PATH - miniconda 3.13.13, which has none of them - while the
-REM deps are installed in the WorkBuddy bundled Python. Never auto-install.
+REM Runtime lives inside the project now: runtime\python copied from the
+REM previously working interpreter by scripts/localize_runtime.py. Never look
+REM into WorkBuddy again; never auto-install. GACHA_PYTHON stays as an escape hatch.
 set "PY="
 set "CORECHECK=import fastapi,uvicorn,sqlalchemy,alembic,httpx,websockets,PIL"
 
 if defined GACHA_PYTHON (
   "%GACHA_PYTHON%" -c "%CORECHECK%" >nul 2>&1
   if not errorlevel 1 set "PY=%GACHA_PYTHON%"
+)
+if not defined PY if exist "runtime\python\python.exe" (
+  "runtime\python\python.exe" -c "%CORECHECK%" >nul 2>&1
+  if not errorlevel 1 set "PY=runtime\python\python.exe"
 )
 if not defined PY if exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -c "%CORECHECK%" >nul 2>&1
@@ -34,29 +38,23 @@ if not defined PY (
   if not errorlevel 1 set "PY=python"
 )
 if not defined PY (
-  for /d %%D in ("%USERPROFILE%\.workbuddy\binaries\python\versions\*") do (
-    if exist "%%~D\python.exe" (
-      "%%~D\python.exe" -c "%CORECHECK%" >nul 2>&1
-      if not errorlevel 1 if not defined PY set "PY=%%~D\python.exe"
-    )
-  )
-)
-if not defined PY (
   echo [start] No Python with the core dependencies was found. No auto-download.
-  echo [start] Checked PATH python, project .venv and WorkBuddy bundled Python.
-  echo [start] Fix 1 - set GACHA_PYTHON to a python that has fastapi etc.
-  echo [start] Fix 2 - run once - python -m pip install -r requirements.txt
+  echo [start] Checked GACHA_PYTHON, project runtime\python, .venv and PATH.
+  echo [start] Fix 1 - run: python scripts\localize_runtime.py
+  echo [start] Fix 2 - set GACHA_PYTHON to a python that has fastapi etc.
   goto :fail
 )
 echo [start] Python: %PY%
 
-REM Local ONNX deps are vendored from an existing site-packages, never downloaded
+REM Local ONNX deps are vendored from an existing site-packages, never downloaded.
+REM project runtime already ships them; vendor/pydeps is the fallback for GACHA_PYTHON.
 set "PYDEPS=%CD%\vendor\pydeps"
 if not exist "%PYDEPS%\onnxruntime" (
   echo [start] Vendoring local ONNX deps - no download
   "%PY%" scripts\vendor_deps.py --if-missing
 )
-if exist "%PYDEPS%\onnxruntime" set "PYTHONPATH=%PYDEPS%;%PYTHONPATH%"
+REM Replace, not append: a WorkBuddy terminal injects a shim into PYTHONPATH.
+if exist "%PYDEPS%\onnxruntime" set "PYTHONPATH=%PYDEPS%"
 
 REM ---- ComfyUI: probe, and autostart the portable build when it is down ------
 REM One double-click should bring up the whole stack. If 8188 is already

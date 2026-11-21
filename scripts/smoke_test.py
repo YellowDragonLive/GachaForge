@@ -921,11 +921,18 @@ def main() -> int:
         check("start.bat 不自动 pip 安装",
               "python -m pip install -r requirements.txt ||" not in bat
               and "Installing dependencies" not in bat)
-        check("start.bat 自动挑选已装依赖的解释器",
+        check("start.bat 使用项目自带 runtime 解释器",
               'set "PY="' in bat
               and "GACHA_PYTHON" in bat
+              and "runtime\\python\\python.exe" in bat
               and '"%PY%" scripts\\run_server.py' in bat
-              and "WorkBuddy bundled Python" in bat)
+              and "localize_runtime.py" in bat)
+        check("启动链路不再依赖 WorkBuddy",
+              "WorkBuddy bundled Python" not in bat
+              and ".workbuddy\\binaries" not in bat
+              and ".workbuddy\\binaries" not in (ROOT / "scripts" / "clean.bat").read_text(encoding="utf-8"))
+        check("PYTHONPATH 覆盖而非追加（防 WorkBuddy shim 混进）",
+              'set "PYTHONPATH=%PYDEPS%"' in bat)
         check("start.bat 启动前先清端口（kill-then-start，不再撞端口闪退）",
               "scripts\\probe_server.py --kill" in bat
               and "if errorlevel 1 goto :fail" in bat

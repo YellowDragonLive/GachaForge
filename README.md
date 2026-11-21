@@ -9,7 +9,7 @@
 start.bat
 ```
 
-它会自动挑一个装好依赖的 Python、探测 ComfyUI（离线就自己拉起来）、建库、起服务，
+它使用项目自带的 `runtime\python`（不依赖 WorkBuddy，零安装）、探测 ComfyUI（离线就自己拉起来）、建库、起服务，
 最后打开 <http://127.0.0.1:8765>。首次运行会生成 `.env`。
 
 不想自动拉 ComfyUI：`set GACHA_COMFY_AUTO=0` 后再启动，会走 mock 模式（占位图，链路照常可用）。

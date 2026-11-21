@@ -12,14 +12,18 @@ echo   Clears draws / jobs / images / concepts. Keeps pools, recipes, presets.
 echo ============================================================
 echo.
 
-REM Same interpreter probe as start.bat: the system PATH python (miniconda)
-REM has none of the core deps; never auto-download anything.
+REM Same interpreter probe as start.bat: the runtime lives in the project now.
+REM Never look into WorkBuddy; never auto-download anything.
 set "PY="
 set "CORECHECK=import fastapi,uvicorn,sqlalchemy,alembic,httpx,websockets,PIL"
 
 if defined GACHA_PYTHON (
   "%GACHA_PYTHON%" -c "%CORECHECK%" >nul 2>&1
   if not errorlevel 1 set "PY=%GACHA_PYTHON%"
+)
+if not defined PY if exist "runtime\python\python.exe" (
+  "runtime\python\python.exe" -c "%CORECHECK%" >nul 2>&1
+  if not errorlevel 1 set "PY=runtime\python\python.exe"
 )
 if not defined PY if exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" -c "%CORECHECK%" >nul 2>&1
@@ -30,16 +34,9 @@ if not defined PY (
   if not errorlevel 1 set "PY=python"
 )
 if not defined PY (
-  for /d %%D in ("%USERPROFILE%\.workbuddy\binaries\python\versions\*") do (
-    if exist "%%~D\python.exe" (
-      "%%~D\python.exe" -c "%CORECHECK%" >nul 2>&1
-      if not errorlevel 1 if not defined PY set "PY=%%~D\python.exe"
-    )
-  )
-)
-if not defined PY (
   echo [clean] FAILED: no Python with the core dependencies was found.
-  echo [clean] Set GACHA_PYTHON to a python that has fastapi etc. No auto-download.
+  echo [clean] Checked GACHA_PYTHON, project runtime\python, .venv and PATH.
+  echo [clean] Fix: python scripts\localize_runtime.py
   goto :fail
 )
 

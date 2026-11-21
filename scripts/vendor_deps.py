@@ -24,10 +24,11 @@ ROOT = Path(__file__).resolve().parent.parent
 TARGET = ROOT / "vendor" / "pydeps"
 PACKAGES = ("onnxruntime", "tokenizers")
 
-# 本机已有的 site-packages，按优先级探测；全部离线，不触发任何下载
+# 本机已有的 site-packages，按优先级探测；全部离线，不触发任何下载。
+# 项目自带运行环境排第一；不再回退 WorkBuddy，换机器后也不依赖它。
 DEFAULT_SOURCES = (
+    ROOT / "runtime" / "python" / "Lib" / "site-packages",
     Path("X:/game/noobaiStyleCollection_v12/艺术家智能选择/.venv/Lib/site-packages"),
-    Path.home() / ".workbuddy" / "binaries" / "python" / "versions" / "3.13.12" / "Lib" / "site-packages",
 )
 
 
