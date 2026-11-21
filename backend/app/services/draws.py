@@ -83,9 +83,22 @@ def delete_recipe(db: Session, recipe_id: int) -> None:
 DEFAULT_PROFILE = {
     "name": "默认 SDXL", "checkpoint": "", "loras": [], "steps": 20, "cfg": 6.0,
     "sampler": "euler_ancestral", "scheduler": "normal", "width": 1024,
-    "height": 1360, "negative": "worst quality, low quality",
+    "height": 1360, "positive": "", "negative": "worst quality, low quality",
     "workflow": "sdxl_minimal.json",
 }
+
+# See-through / 2.5D 绑骨的输入立绘约束（用户 2026-11-21 给的硬要求原文）。
+# 两个字段都是预设的一等字段，设置页和调参抽屉都能改；这里只是新库种子。
+SEETHROUGH_PROMPT = (
+    "solo, 1girl, upper body, facing viewer, looking at viewer, standing straight, "
+    "arms slightly away from body, open hands, simple white background, "
+    "clean anime lineart, cel shading, clear neckline, neutral expression"
+)
+SEETHROUGH_NEGATIVE = (
+    "complex background, chair, desk, holding object, hands on face, crossed arms, "
+    "hair covering eyes, hair over neck, heavy shadow, depth of field, "
+    "motion blur, extreme angle, multiple views"
+)
 
 # 三套 base 预设，覆盖所有已注册 workflow。按名字幂等创建（不覆盖已有同名预设）。
 # extras 里的 key/value 会写入 profile_params 表，不改主表结构。
@@ -97,7 +110,7 @@ BASE_PROFILES: list[dict[str, Any]] = [
         "name": "默认 Anima", "checkpoint": "", "steps": 10, "cfg": 1.0,
         "loras": [{"name": "anima-turbo-lora-v0.2.safetensors", "weight": 1.0}],
         "sampler": "euler", "scheduler": "normal", "width": 1024,
-        "height": 1344, "negative": "worst quality, low quality",
+        "height": 1344, "positive": "", "negative": "worst quality, low quality",
         "workflow": "anima.json",
         "extras": {"clip": "qwen_3_06b_base.safetensors",
                    "vae": "qwen_image_vae.safetensors"},
@@ -105,10 +118,21 @@ BASE_PROFILES: list[dict[str, Any]] = [
     {
         "name": "默认 MOSS", "checkpoint": "", "loras": [], "steps": 8, "cfg": 1.0,
         "sampler": "euler", "scheduler": "simple", "width": 768,
-        "height": 768, "negative": "",
+        "height": 768, "positive": "", "negative": "",
         "workflow": "moss.json",
         "extras": {"clip": "qwen3.5_9b_w4a8_gptq.safetensors",
                    "vae": "flux2-vae_small.safetensors"},
+    },
+    {
+        # 1:1 正方画布 + 胸像 + 双臂离身 + 纯白背景：See-through / rig-c/parts
+        # 的输入硬要求。用 SDXL 而不是 8/10 步蒸馏模型：CFG=1 时 negative 完全
+        # 不起作用，而这个预设的一半约束就写在 negative 里。
+        "name": "See-through 立绘 Base",
+        "checkpoint": "", "loras": [], "steps": 20, "cfg": 6.0,
+        "sampler": "euler_ancestral", "scheduler": "normal",
+        "width": 1024, "height": 1024,
+        "positive": SEETHROUGH_PROMPT, "negative": SEETHROUGH_NEGATIVE,
+        "workflow": "sdxl_minimal.json",
     },
 ]
 
@@ -117,8 +141,9 @@ def profile_out(row: GenProfile, db: Session | None = None) -> dict:
     out = {"id": row.id, "name": row.name, "checkpoint": row.checkpoint,
            "loras": json.loads(row.loras_json or "[]"), "steps": row.steps,
            "cfg": row.cfg, "sampler": row.sampler, "scheduler": row.scheduler,
-           "width": row.width, "height": row.height, "negative": row.negative,
-           "workflow": row.workflow}
+           "width": row.width, "height": row.height,
+           "positive": getattr(row, "positive", "") or "",
+           "negative": row.negative, "workflow": row.workflow}
     # 模型族专有参数（clip/vae 等）按 workflow 分包，平铺回出参供前端编辑。
     if db is not None:
         for pp in db.scalars(select(ProfileParam).where(
@@ -179,10 +204,13 @@ def upsert_profile(db: Session, data: dict) -> dict:
             raise ConflictError(f"已有同名预设「{name}」(# {clash.id})，换个名字")
     row.name = name
     for key in ("checkpoint", "steps", "cfg", "sampler", "scheduler", "width",
-                "height", "negative", "workflow"):
+                "height", "positive", "negative", "workflow"):
         if key in data:
             setattr(row, key, data[key])
-    row.loras_json = _dump(data.get("loras", []))
+    # partial update 语义：没传 loras 就别写，别把已有 LoRA 洗掉。
+    # 新建时 ORM 默认 loras_json="[]"，所以不传也安全。
+    if "loras" in data:
+        row.loras_json = _dump(data.get("loras") or [])
     db.flush()
     # 模型族专有参数（clip/vae 等）：按当前 workflow 分包存，不动主表结构。
     wid = Path(str(row.workflow or "sdxl")).stem
@@ -234,6 +262,7 @@ def _write_profile_snapshot(db: Session, session_id: int, profile: dict,
         scheduler=str(profile.get("scheduler") or ""),
         width=int(profile.get("width") or 1024),
         height=int(profile.get("height") or 1360),
+        positive=str(profile.get("positive") or ""),
         negative=str(profile.get("negative") or ""),
         workflow=str(profile.get("workflow") or "sdxl_minimal.json"),
         seed_policy=str(profile.get("seed_policy") or "draw_seed"))
@@ -282,6 +311,7 @@ def session_profile_dict(db: Session, session_id: int) -> dict:
             "loras": [{"name": x.name, "weight": x.weight} for x in loras],
             "steps": p.steps, "cfg": p.cfg, "sampler": p.sampler,
             "scheduler": p.scheduler, "width": p.width, "height": p.height,
+            "positive": getattr(p, "positive", "") or "",
             "negative": p.negative, "workflow": p.workflow}
 
 
@@ -480,7 +510,11 @@ def create_session(db: Session, params: dict) -> dict:
     count = int(params.get("count", 1))
     rng = random.Random(seed)
     used_hist: dict = {}
-    negative = profile.get("negative", "")
+    # 预设级正/负提示词：会话里保留一份文本与明细，方便结果卡逐项核对；
+    # 真正送进 ComfyUI 的文本在 submit_jobs 时按「当时选中的预设」重新拼，
+    # 这样改了预设再 force 重跑会生效，不会一直吃抽卡瞬间的旧快照。
+    positive = recipe_core.strip_weights(str(profile.get("positive") or "").strip())
+    negative = recipe_core.strip_weights(str(profile.get("negative") or "").strip())
     cards: list[dict] = []
     for i in range(pulls):
         if recipe_def:
@@ -505,6 +539,12 @@ def create_session(db: Session, params: dict) -> dict:
             # build_prompt 已经把 prompt 里的超重权重剥了，明细必须同步剥
             # （否则装配区显示的 tags 与真正送进 ComfyUI 的不一致）
             recipe_core.strip_detail_weights(detail)
+        # 提示词前缀不烘进 draw.prompt，留给生成时套用；这里只把来源写进明细，
+        # 结果卡能看出「这一抽按哪个预设的正/负词生成」，又不污染底层抽卡文本。
+        if positive:
+            detail = [{"slot": "positive", "tags": [positive]}] + detail
+        if negative:
+            detail = [{"slot": "negative", "tags": [negative]}] + detail
         cards.append({"idx": i + 1,
                       "seed": (int(seed) + i) if seed is not None else None,
                       "prompt": prompt, "negative": negative, "detail": detail})

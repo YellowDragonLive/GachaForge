@@ -66,6 +66,10 @@ class GenProfile(Base):
     scheduler: Mapped[str] = mapped_column(String(80), default="normal")
     width: Mapped[int] = mapped_column(Integer, default=1024)
     height: Mapped[int] = mapped_column(Integer, default=1360)
+    # 正向提示词前缀：预设级的固定正向约束（如 See-through 立绘的 solo/upper body/
+    # arms away from body…），与 negative 对称。装配模式下配方 fixed_head 会被覆盖，
+    # 所以「所有抽卡都要带的正向词」必须挂在预设上，才能两种模式都生效。
+    positive: Mapped[str] = mapped_column(Text, default="")
     negative: Mapped[str] = mapped_column(Text, default="worst quality, low quality")
     seed_policy: Mapped[str] = mapped_column(String(40), default="draw_seed")
     workflow: Mapped[str] = mapped_column(String(160), default="sdxl_minimal.json")
@@ -113,6 +117,7 @@ class SessionProfile(Base):
     scheduler: Mapped[str] = mapped_column(String(80), default="normal")
     width: Mapped[int] = mapped_column(Integer, default=1024)
     height: Mapped[int] = mapped_column(Integer, default=1360)
+    positive: Mapped[str] = mapped_column(Text, default="")
     negative: Mapped[str] = mapped_column(Text, default="")
     workflow: Mapped[str] = mapped_column(String(160), default="sdxl_minimal.json")
     seed_policy: Mapped[str] = mapped_column(String(40), default="draw_seed")

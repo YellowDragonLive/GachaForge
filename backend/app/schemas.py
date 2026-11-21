@@ -125,6 +125,8 @@ class GenProfileIn(BaseModel):
     scheduler: str = "normal"
     width: int = Field(default=1024, ge=64, le=4096)
     height: int = Field(default=1360, ge=64, le=4096)
+    # 正向提示词前缀：所有抽卡都带的固定正向约束，装配/配方两种模式都生效。
+    positive: str = ""
     negative: str = "worst quality, low quality"
     workflow: str = "sdxl_minimal.json"
     # 模型族专有参数：Anima 的 CLIP/VAE 文件名，按 workflow 分包存。
@@ -144,6 +146,7 @@ class GenProfileOut(_Out):
     scheduler: str
     width: int
     height: int
+    positive: str
     negative: str
     workflow: str
 

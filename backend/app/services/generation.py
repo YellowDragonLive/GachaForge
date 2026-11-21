@@ -2,12 +2,14 @@
 """生成任务编排：幂等提交、取消、重试、重启恢复。"""
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..core.recipes import strip_weights
 from ..errors import JobStateError, NotFoundError
 from ..models import Draw, GenerationJob, JobSnapshot
 from . import draws as draw_svc
@@ -49,7 +51,19 @@ def submit_jobs(db: Session, draw_ids: list[int], *,
         if not draw:
             raise NotFoundError(f"抽卡结果不存在: id={did}")
         profile = draw_svc.resolve_profile(db, gen_profile_id)
-        key = f"d{did}:p{profile['id']}:{profile.get('workflow', '')}"
+        # 正/负提示词是预设的一等字段，必须在「生成」这一刻套用：只改设置页的
+        # 预设再 force 重跑，也应该用新词，不能吃抽卡时烘死在 draw 里的旧快照。
+        # draw.negative 仍保留作老任务/无快照时的回落，但不再是唯一真相。
+        positive = strip_weights(str(profile.get("positive") or "").strip())
+        base_prompt = draw.prompt
+        prompt_text = ((positive + ", " + base_prompt).strip(", ")
+                       if positive else base_prompt)
+        negative_text = strip_weights(str(profile.get("negative") or "").strip())
+        # 预设里的提示词变了，幂等键也要变，否则「改了负向词再提交」会复用旧任务。
+        prompt_tag = hashlib.sha1(
+            (prompt_text + "\0" + negative_text).encode("utf-8")).hexdigest()[:8]
+        key = (f"d{did}:p{profile['id']}:{profile.get('workflow', '')}"
+               f":{prompt_tag}")
         if not force:
             existing = db.scalar(select(GenerationJob).where(
                 GenerationJob.idempotency_key == key))
@@ -62,12 +76,12 @@ def submit_jobs(db: Session, draw_ids: list[int], *,
         db.add(row)
         db.flush()
         # 参数快照写在这个 Job 上，而不是 session 上——这样同一 Draw 用不同
-        # workflow 重跑时，每个 Job 都带着自己当时的真实参数（修复假覆盖）。
+        # workflow 或不同提示词重跑时，每个 Job 都带着自己当时的真实参数（修复假覆盖）。
         db.add(JobSnapshot(
             job_id=row.id,
             workflow=str(profile.get("workflow") or "sdxl_minimal.json"),
             profile_json=json.dumps(profile, ensure_ascii=False),
-            prompt=draw.prompt, negative=draw.negative, seed=draw.seed))
+            prompt=prompt_text, negative=negative_text, seed=draw.seed))
         created.append(row.id)
     db.commit()
     return {"created": created, "reused": reused,

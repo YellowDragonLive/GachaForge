@@ -171,6 +171,15 @@ def main() -> int:
         check("卡池已导入", len(pools) > 100, f"{len(pools)} 池")
         check("内置配方存在", len(recipes) >= 3, f"{len(recipes)} 个")
         check("默认参数预设存在", len(profiles) >= 1)
+        from backend.app.services.draws import SEETHROUGH_NEGATIVE, SEETHROUGH_PROMPT
+        see = next((p for p in profiles if p["name"] == "See-through 立绘 Base"), None)
+        check("See-through base 预设已随启动落库", bool(see))
+        check("See-through 预设正/负提示词完整",
+              bool(see) and see.get("positive") == SEETHROUGH_PROMPT
+              and see.get("negative") == SEETHROUGH_NEGATIVE
+              and see.get("width") == 1024 and see.get("height") == 1024,
+              f"positive={len(see.get('positive') or '') if see else 0} "
+              f"negative={len(see.get('negative') or '') if see else 0}")
 
         print("-- 快速筛选（前端一个 input → 后端搜索） --")
         from backend.app.services.pools import _q_words
@@ -196,20 +205,28 @@ def main() -> int:
 
         print("-- 参数预设 增删改查 --")
         # 增：不带 id、新名字 → 新建
-        r = c.post("/api/gen-profiles", json={"name": "冒烟-测试预设", "steps": 30, "cfg": 5.0})
+        r = c.post("/api/gen-profiles", json={
+            "name": "冒烟-测试预设", "steps": 30, "cfg": 5.0,
+            "positive": "solo, upper body", "negative": "bad hands"})
         created = r.json()["data"]
-        check("预设·新建", r.status_code == 200 and created.get("steps") == 30,
+        check("预设·新建（正/负词随预设保存）",
+              r.status_code == 200 and created.get("steps") == 30
+              and created.get("positive") == "solo, upper body"
+              and created.get("negative") == "bad hands",
               f"#{created.get('id')} steps={created.get('steps')}")
-        # 改：带 id 改名 → 就地更新，不产生重复条目
+        # 改：带 id 改名 → 就地更新，不产生重复条目，也不能把提示词洗掉
         r2 = c.post("/api/gen-profiles",
                     json={"id": created["id"], "name": "冒烟-测试预设改", "steps": 28})
         renamed = r2.json()["data"]
         n_all = c.get("/api/gen-profiles").json()["data"]
-        check("预设·带 id 改名就地更新",
+        check("预设·带 id 改名就地更新且保留提示词",
               r2.status_code == 200 and renamed["id"] == created["id"]
               and renamed["steps"] == 28
+              and renamed.get("positive") == "solo, upper body"
+              and renamed.get("negative") == "bad hands"
               and sum(1 for x in n_all if x["id"] == created["id"]) == 1,
-              f"steps={renamed.get('steps')}")
+              f"steps={renamed.get('steps')} "
+              f"positive={renamed.get('positive')!r} negative={renamed.get('negative')!r}")
         # 改名撞到别的预设 → 409，不吞掉别人的预设
         r3 = c.post("/api/gen-profiles",
                     json={"id": created["id"], "name": profiles[0]["name"]})
@@ -435,9 +452,13 @@ def main() -> int:
         art = c.get("/api/pools/items", params={
             "kind": "画师", "pool": "画师图鉴", "limit": 60}).json()["data"]
         with_thumb = [i for i in art["items"] if i.get("thumb_url")]
+        # 外部 1025 张样图本来就不进 git；目录失效时代码按设计降级（不给条目塞
+        # 假 thumb_url），冒烟应该验证「降级不炸」，而不是要求外部素材必须存在。
+        thumbs_ready = bool(sem_core.status().get("thumbs_ready"))
         check("画师条目带风格样图地址（只给配得上的）",
-              len(with_thumb) >= len(art["items"]) // 2,
-              f"{len(with_thumb)}/{len(art['items'])} 条")
+              (not thumbs_ready) or len(with_thumb) >= len(art["items"]) // 2,
+              f"{len(with_thumb)}/{len(art['items'])} 条"
+              + ("" if thumbs_ready else " · 外部目录不可用，按设计降级"))
         if with_thumb:
             tr = c.get(with_thumb[0]["thumb_url"])
             check("样图可取（只读白名单，非任意路径）",
@@ -445,7 +466,8 @@ def main() -> int:
                   and tr.headers.get("content-type", "").startswith("image/"),
                   f"HTTP {tr.status_code} / {len(tr.content) // 1024} KB")
         else:
-            check("样图可取（只读白名单，非任意路径）", False, "没有带样图的条目")
+            check("样图可取（只读白名单，非任意路径）", not thumbs_ready,
+                  "没有带样图的条目" if thumbs_ready else "外部目录不可用，按设计降级")
         miss = c.get("/api/semantics/artist-thumb", params={"name": "zzz-no-such-artist"})
         check("查不到样图返回 404，不猜路径", miss.status_code == 404,
               f"HTTP {miss.status_code}")
@@ -633,7 +655,8 @@ def main() -> int:
         anima = c.post("/api/gen-profiles", json={
             "name": "smoke-anima", "checkpoint": "waiANIMAInt8_v10Int8Experimental.safetensors",
             "workflow": "anima.json", "clip": "qwen_3_06b_base.safetensors",
-            "vae": "qwen_image_vae.safetensors", "steps": 10, "cfg": 4.5}).json()["data"]
+            "vae": "qwen_image_vae.safetensors", "steps": 10, "cfg": 4.5,
+            "positive": "solo, anima prefix", "negative": "anima negative"}).json()["data"]
         j3 = c.post("/api/jobs", json={"draw_ids": [did],
                                        "gen_profile_id": anima["id"], "force": True}).json()["data"]
         check("不同预设 force 重跑会新建任务", bool(j3["created"]),
@@ -642,10 +665,12 @@ def main() -> int:
             jid3 = j3["created"][0]
             import sqlite3 as _sq
             _c = _sq.connect(str(SMOKE_DB))
-            snap = _c.execute("select workflow, profile_json from job_snapshots where job_id=?",
-                              (jid3,)).fetchone()
+            snap = _c.execute(
+                "select workflow, profile_json, prompt, negative from job_snapshots where job_id=?",
+                (jid3,)).fetchone()
             first = _c.execute("select workflow from job_snapshots where job_id=?",
                                (job_id,)).fetchone()
+            base_prompt = _c.execute("select prompt from draws where id=?", (did,)).fetchone()[0]
             _c.close()
             check("每个 Job 记录自己的 workflow（修复假覆盖）",
                   snap and snap[0] == "anima.json" and first and first[0] == "sdxl_minimal.json",
@@ -654,6 +679,13 @@ def main() -> int:
             check("Anima 专有参数进了该 Job 快照",
                   snap and _js.loads(snap[1]).get("clip") == "qwen_3_06b_base.safetensors",
                   str(snap[1][:120] if snap else None))
+            check("预设正/负词在生成时套用（改预设重跑即生效）",
+                  snap and snap[2].startswith("solo, anima prefix")
+                  and snap[3] == "anima negative",
+                  f"prompt={snap[2][:40] if snap else None} negative={snap[3] if snap else None}")
+            check("底层抽卡文本不被预设前缀污染",
+                  not base_prompt.startswith("solo, anima prefix"),
+                  base_prompt[:40])
             check("workflow 不同 → 幂等键不同，两个任务共存",
                   jid3 != job_id)
 
@@ -782,9 +814,12 @@ def main() -> int:
                   and bool(sitems[0].get("thumb_url"))
                   and "thumbs" not in sitems[0].get("history", {})
                   and "image_count" in sitems[0].get("history", {}))
+            thumb_resp = c.get("/api/semantics/thumb",
+                               params={"index": sitems[0]["index"]})
             check("外部风格样图只读分发",
-                  c.get("/api/semantics/thumb",
-                        params={"index": sitems[0]["index"]}).status_code == 200)
+                  (not sst.get("thumbs_ready")) or thumb_resp.status_code == 200,
+                  f"HTTP {thumb_resp.status_code}"
+                  + ("" if sst.get("thumbs_ready") else " · 外部目录不可用，按设计降级"))
         else:
             degraded = c.get("/api/semantics/suggest", params={"q": "厚涂"})
             check("语义索引缺失时降级为 503",

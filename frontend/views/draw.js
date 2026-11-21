@@ -173,9 +173,13 @@ export function tuningHtml() {
       <select id="tSampler">${opt(SAMPLERS, t.sampler)}</select></div>
     <div class="field" style="margin-top:8px"><span>调度器</span>
       <select id="tScheduler">${opt(SCHEDULERS, t.scheduler)}</select></div>
-    <div class="field" style="margin-top:8px"><span>负向提示词</span>
+    <div class="field" style="margin-top:8px"><span>正向提示词（预设级固定前缀，可改）</span>
+      <textarea id="tPositive" style="min-height:58px"
+        placeholder="solo, 1girl, upper body, ...">${esc(t.positive || '')}</textarea></div>
+    <div class="field" style="margin-top:8px"><span>负向提示词（预设级，可清空）</span>
       <textarea id="tNegative" style="min-height:48px">${esc(t.negative || '')}</textarea></div>
-    <div class="hint">LoRA 仍在「设置」里调（列表太长，放这里会挤掉抽卡按钮）；当前已启用 ${(t.loras || []).length} 个。</div>
+    <div class="hint">两段提示词都属于这个预设：保存并应用后，下一次抽卡/重跑按新词生成。
+      LoRA 仍在「设置」里调（列表太长，放这里会挤掉抽卡按钮）；当前已启用 ${(t.loras || []).length} 个。</div>
     <div class="row" style="margin-top:8px">
       <button class="btn small primary" data-act="tune-save">保存并应用</button>
     </div>

@@ -25,7 +25,7 @@ import { computed, defineComponent, mountVue, reactive, ref } from '../vue/index
 const draft = reactive({
   id: null, name: '', checkpoint: '', checkpointFree: '',
   clip: '', vae: '', steps: 20, cfg: 6, width: 1024, height: 1360,
-  sampler: 'euler_ancestral', scheduler: 'normal', negative: '',
+  sampler: 'euler_ancestral', scheduler: 'normal', positive: '', negative: '',
   workflow: DEFAULT_WORKFLOW,
 });
 const loras = reactive([]);        // LoRA 草稿：v-model 直接改权重
@@ -220,9 +220,14 @@ const SettingsView = defineComponent({
               <option v-for="s in schedulerOptions" :key="s" :value="s">{{ s }}</option>
             </select></div>
         </div>
-        <div class="field" style="margin-top:8px"><span>负向提示词</span>
+        <div class="field" style="margin-top:8px"><span>正向提示词（预设级固定前缀，可改）</span>
+          <textarea v-model="draft.positive" style="min-height:58px"
+            placeholder="solo, 1girl, upper body, facing viewer, ..." spellcheck="false"></textarea></div>
+        <div class="field" style="margin-top:8px"><span>负向提示词（预设级，可清空）</span>
           <input type="text" v-model="draft.negative" data-suggest="neg"
             data-suggest-append autocomplete="off" spellcheck="false"></div>
+        <div class="hint">两段提示词都会随预设保存：所有用这个预设的抽卡与重跑都生效。
+          CFG=1 的 Anima/MOSS Turbo 会忽略负向词，需要负向约束请用 CFG&gt;1 的 SDXL 预设。</div>
 
         <div class="field picker" style="margin-top:12px"><span>LoRA · 点选文件 + 调权重，无需写 JSON</span>
           <div class="row">

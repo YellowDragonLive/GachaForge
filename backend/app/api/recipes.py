@@ -48,7 +48,9 @@ def list_profiles(db: Session = Depends(get_db)):
 
 @router.post("/gen-profiles")
 def upsert_profile(body: GenProfileIn, db: Session = Depends(get_db)):
-    return ok(svc.upsert_profile(db, body.model_dump()))
+    # 只带回调用方真正传过的字段：Pydantic 会给 positive/negative/loras 补默认值，
+    # 直接 model_dump() 会把「没改的字段」当成显式清空（就地改名洗掉提示词的坑）。
+    return ok(svc.upsert_profile(db, body.model_dump(exclude_unset=True)))
 
 
 @router.delete("/gen-profiles/{profile_id}")

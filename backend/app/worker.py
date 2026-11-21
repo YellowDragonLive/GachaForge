@@ -134,7 +134,10 @@ class GenerationWorker(threading.Thread):
             if snap:
                 profile = json.loads(snap.profile_json or "{}")
                 prompt_text = snap.prompt or draw.prompt
-                negative_text = snap.negative or draw.negative
+                # 空负向词是用户「清空预设负向」的合法选择，不能因 `or` 回落到
+                # 抽卡时烘死的旧 draw.negative；快照存在就以快照为准。
+                negative_text = (snap.negative if snap.negative is not None
+                                 else draw.negative)
                 seed = snap.seed if snap.seed is not None else (row.id * 7919)
                 wf_name = snap.workflow or "sdxl_minimal.json"
             else:

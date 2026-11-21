@@ -90,6 +90,7 @@ export function tuningBody(state, prefix = 't') {
     height: Number($('Height')?.value) || 1360,
     sampler: $('Sampler')?.value || 'euler_ancestral',
     scheduler: $('Scheduler')?.value || 'normal',
+    positive: $('Positive')?.value ?? t.positive,
     negative: $('Negative')?.value ?? t.negative,
     workflow: $('Workflow')?.value || t.workflow || DEFAULT_WORKFLOW,
   };
@@ -119,6 +120,7 @@ export function settingsBody(state, draft = {}, loras = []) {
     height: Number(draft.height) || 1360,
     sampler: draft.sampler || 'euler_ancestral',
     scheduler: draft.scheduler || 'normal',
+    positive: draft.positive ?? '',
     negative: draft.negative ?? '',
     workflow: draft.workflow || DEFAULT_WORKFLOW,
   };
@@ -141,7 +143,9 @@ export function profileDraft(state) {
     width: p.width ?? 1024, height: p.height ?? 1360,
     sampler: p.sampler || 'euler_ancestral',
     scheduler: p.scheduler || 'normal',
-    negative: p.negative || 'worst quality, low quality',
+    positive: p.positive || '',
+    // 空负向词是合法选择，不能用 || 补默认值，否则「清空」保存完又回来了。
+    negative: p.negative ?? 'worst quality, low quality',
     loras: Array.isArray(p.loras) ? p.loras : [],
     workflow: p.workflow || DEFAULT_WORKFLOW,
     clip: p.clip || '', vae: p.vae || '',
@@ -160,6 +164,7 @@ export function profileToDraft(p, pid) {
     width: src.width ?? 1024, height: src.height ?? 1360,
     sampler: src.sampler || 'euler_ancestral',
     scheduler: src.scheduler || 'normal',
+    positive: src.positive || '',
     negative: src.negative ?? '',
     workflow: src.workflow || DEFAULT_WORKFLOW,
     clip: src.clip || '', vae: src.vae || '',

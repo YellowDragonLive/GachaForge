@@ -453,6 +453,23 @@ const cases = [
     assert.match(app, /state\.form\.gen_profile_id = String\(saved\.id\)/,
       '保存后应自动应用，否则还要手动重选预设');
   }],
+  ['预设正/负提示词：两端都可编辑且随保存带走', () => {
+    const gen = readFileSync(new URL('../frontend/features/generation.js', import.meta.url), 'utf8');
+    // 调参抽屉的两个 textarea 都要进 body；少一个就会出现「界面改了、重跑没变」。
+    assert.match(gen, /positive: \$\('Positive'\)\?\.value \?\? t\.positive/,
+      '调参抽屉漏了正向词');
+    assert.match(gen, /negative: \$\('Negative'\)\?\.value \?\? t\.negative/,
+      '调参抽屉漏了负向词');
+    assert.match(gen, /positive: draft\.positive \?\? ''/, '设置页保存漏了正向词');
+    assert.match(gen, /negative: draft\.negative \?\? ''/, '设置页保存漏了负向词');
+    assert.match(gen, /positive: p\.positive \|\| ''/, '调参草稿没带回正向词');
+    // 空负向词要保得住，不能用 || 又填回默认值。
+    assert.match(gen, /negative: p\.negative \?\? 'worst quality, low quality'/,
+      '清空负向词后又被默认值盖回来');
+    const app = frontendSrc();
+    assert.match(app, /id="tPositive"/, '调参抽屉没有正向词输入框');
+    assert.match(app, /v-model="draft\.positive"/, '设置页没有正向词输入框');
+  }],
   ['五星评分：点第 n 颗给 n 分、点当前分清零、画廊不再 +1 循环', () => {
     const app = frontendSrc();
     const html = W.ratingStarsHtml(7, 3);
