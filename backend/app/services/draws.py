@@ -33,6 +33,20 @@ def _dump(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
+def _set_slot_extra(db: Session, slot_kind: str, slot_id: int, **fields) -> None:
+    """幂等写 slot_extras：先清同 key 旧行再插。
+
+    slot_id 是别的主表的自增主键，不是外键、无级联；清库脚本曾只清主表，
+    留下大量孤儿行。SQLite 主键不带 AUTOINCREMENT 时 rowid 会复用，新 slot
+    拿到相同 id 就会撞 uq_slot_extra(slot_kind, slot_id) 让建会话直接 500。
+    这里以「这个槽位现在的值」为准覆盖，库里有没有残留都不影响。
+    """
+    db.query(SlotExtra).filter(
+        SlotExtra.slot_kind == slot_kind, SlotExtra.slot_id == slot_id).delete(
+            synchronize_session=False)
+    db.add(SlotExtra(slot_kind=slot_kind, slot_id=slot_id, **fields))
+
+
 def recipe_out(row: Recipe) -> dict:
     return {"id": row.id, "name": row.name,
             "definition": json.loads(row.definition_json or "{}"),
@@ -292,12 +306,12 @@ def _write_profile_snapshot(db: Session, session_id: int, profile: dict,
         db.add(sr_slot)
         db.flush()
         # 意群/三态/手填值进关系表：快照才真的可复现（原来只在 definition_json）
-        db.add(SlotExtra(slot_kind="session_recipe", slot_id=sr_slot.id,
-                         group_key=str(slot.get("group") or ""),
-                         mode=str(slot.get("mode") or "random"),
-                         free=str(slot.get("free") or ""),
-                         pick=str(slot.get("pick") or ""),
-                         locked=bool(slot.get("free") or slot.get("pick"))))
+        _set_slot_extra(db, "session_recipe", sr_slot.id,
+                        group_key=str(slot.get("group") or ""),
+                        mode=str(slot.get("mode") or "random"),
+                        free=str(slot.get("free") or ""),
+                        pick=str(slot.get("pick") or ""),
+                        locked=bool(slot.get("free") or slot.get("pick")))
 
 
 def session_profile_dict(db: Session, session_id: int) -> dict:
@@ -356,12 +370,12 @@ def _write_detail(db: Session, draw_id: int, detail: list[dict]) -> None:
                         reason=str(item.get("reason") or ""))
         db.add(slot)
         db.flush()
-        db.add(SlotExtra(slot_kind="draw", slot_id=slot.id,
-                         group_key=str(item.get("group") or ""),
-                         mode=str(item.get("mode") or ""),
-                         free=str(item.get("free") or ""),
-                         pick=str(item.get("locked") or ""),
-                         locked=bool(item.get("locked"))))
+        _set_slot_extra(db, "draw", slot.id,
+                        group_key=str(item.get("group") or ""),
+                        mode=str(item.get("mode") or ""),
+                        free=str(item.get("free") or ""),
+                        pick=str(item.get("locked") or ""),
+                        locked=bool(item.get("locked")))
         raw = item.get("tags")
         tags = raw if isinstance(raw, list) else ([raw] if raw else [])
         for j, tag in enumerate(tags):

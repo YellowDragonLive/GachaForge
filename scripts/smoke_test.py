@@ -511,6 +511,23 @@ def main() -> int:
         check("抽卡快照已保存",
               c.get(f"/api/draw-sessions/{s2['session_id']}").json()["ok"])
 
+        # 回归：清库脚本曾漏清 slot_extras，主表清空后留下孤儿行；SQLite 主键
+        # 不带 AUTOINCREMENT、rowid 复用，新槽位拿到相同 id 会撞 uq_slot_extra，
+        # 让 POST /api/draw-sessions 直接 500。写入改幂等后应能覆盖孤儿行。
+        import sqlite3 as _sq
+        _c = _sq.connect(str(SMOKE_DB))
+        _next_sr = _c.execute(
+            "select coalesce(max(id), 0) + 1 from session_recipe_slots").fetchone()[0]
+        _c.execute(
+            "insert into slot_extras(slot_kind, slot_id, group_key, mode, free, pick, locked) "
+            "values ('session_recipe', ?, 'P1', 'random', '', '', 0)", (_next_sr,))
+        _c.commit()
+        _c.close()
+        orphan_s = c.post("/api/draw-sessions", json=body)
+        check("孤儿 slot_extras 不阻断建会话（幂等覆盖）",
+              orphan_s.status_code == 200 and orphan_s.json().get("ok"),
+              f"HTTP {orphan_s.status_code}")
+
         # detail 契约：两种抽卡模式都必须返回 {slot, tags: list[str]}，
         # 否则前端渲染卡片时会抛 "x.tags.join is not a function"。
         recipe_detail = [x for d in s1["draws"] for x in d["detail"]]
@@ -983,6 +1000,13 @@ def main() -> int:
               "unlink(" not in reset_src and "os.remove(" not in reset_src
               and "shutil.rmtree" not in reset_src)
         check("概念索引可全量重建", "rebuild(" in rebuild_src)
+        clean_src = (ROOT / "scripts" / "clean_db.py").read_text(encoding="utf-8")
+        check("清库清单包含 slot_extras（防孤儿行复发）",
+              '("slot_extras"' in clean_src)
+        check("孤儿行修复脚本可 dry-run 且先备份",
+              (ROOT / "scripts" / "repair_slot_extras.py").is_file()
+              and "--apply" in (ROOT / "scripts" / "repair_slot_extras.py").read_text(
+                  encoding="utf-8"))
         check("归档目录不入库",
               "data/archive/" in (ROOT / ".gitignore").read_text(encoding="utf-8"))
         mig = (ROOT / "backend" / "migrations" / "versions" /

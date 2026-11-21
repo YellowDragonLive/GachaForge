@@ -42,6 +42,10 @@ CLEAR_TABLES = [
     ("image_assets", "图片产出记录"),
     ("images", "图片"),
     ("generation_jobs", "生成任务"),
+    # slot_extras 的 slot_id 是 draw_slots / session_recipe_slots 的主键，
+    # 但不带外键级联。漏清它会在主表清空后留下孤儿行；SQLite 复用 rowid 时
+    # 新槽位撞 uq_slot_extra(slot_kind, slot_id)，建会话直接 500。必须先清。
+    ("slot_extras", "槽位扩展（意群/三态/锁定）"),
     ("draw_slot_tags", "抽卡槽位词条"),
     ("draw_slots", "抽卡槽位"),
     ("draws", "抽卡"),
