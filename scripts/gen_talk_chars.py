@@ -31,12 +31,21 @@ MANIFEST = Path(__file__).with_name("talk_chars.json")
 
 
 def final_prompts(base: dict, ch: dict) -> tuple[str, str]:
-    """拼出该角色最终正/负词；男生把基础词里的 1girl 换成 1boy。"""
+    """拼出该角色最终正/负词；男生把基础词里的 1girl 换成 1boy。
+
+    词序按 v2 人设文档：主体与姿态 → 角色外观 tag → 画风/表情后缀 → 背景词。
+    背景词必须放最后：Illustrious 的 CLIP 对靠前的词权重更高，背景词提前会
+    污染服装配色；末尾也能让灰底在 See-through 分层时干净地被剥掉。
+    """
     pos = base["positive"]
     if ch.get("gender") == "boy":
         pos = pos.replace("1girl", "1boy")
-    positive = f"{pos}, {ch['tags'].strip().strip(',')}, {base['style'].strip().strip(',')}"
-    return positive, base["negative"]
+    parts = [pos.strip().strip(","), ch["tags"].strip().strip(","),
+             base["style"].strip().strip(",")]
+    # 兼容早期清单：没有独立 background 字段时不追加（v1 的 base 已含背景词）
+    if base.get("background"):
+        parts.append(base["background"].strip().strip(","))
+    return ", ".join(p for p in parts if p), base["negative"]
 
 
 def load_manifest() -> dict:
