@@ -1,0 +1,43 @@
+{
+  "_comment": "3 张电视台女主播立绘 · waiMatureIllustrious_v30（官方推荐：25 步 / CFG6 / DPM++ 2M / Karras，VAE 内置）；quality tags 前置、负向补 worst detail + censor；seed 与 news_anchors.json 相同以便同 seed 对比两版模型；无肤色词。",
+  "base": {
+    "positive": "masterpiece, best quality, amazing quality, solo, 1girl, upper body, straight-on, looking at viewer, standing, arms at sides",
+    "negative": "bad quality, worst quality, worst detail, sketch, censor, 3d, jpeg artifacts, white background, monochrome, lineart, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, collar covering chin, heavy shadow, depth of field, motion blur, extreme angle, multiple views, nude, nipples",
+    "style": "anime coloring, cel shading, clean lineart, neutral expression, closed mouth",
+    "background": "simple background, grey background",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "cfg": 6.0,
+    "sampler": "dpmpp_2m",
+    "scheduler": "karras",
+    "checkpoint": "waiMatureIllustrious_v30.safetensors",
+    "workflow": "sdxl_minimal.json"
+  },
+  "characters": [
+    {
+      "id": 1,
+      "name": "黑长直主播",
+      "slug": "anchor_black",
+      "track": "电视台女主播",
+      "tags": "news anchor, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer, necktie",
+      "seed": 320001
+    },
+    {
+      "id": 2,
+      "name": "金发主播",
+      "slug": "anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "news anchor, blonde hair, long hair, green eyes, huge breasts, white collared shirt, navy blue blazer, ribbon tie",
+      "seed": 310002
+    },
+    {
+      "id": 3,
+      "name": "棕发主播",
+      "slug": "anchor_brown",
+      "track": "电视台女主播",
+      "tags": "news anchor, brown hair, wavy hair, purple eyes, huge breasts, white collared shirt, charcoal grey blazer, pearl necklace",
+      "seed": 310003
+    }
+  ]
+}
