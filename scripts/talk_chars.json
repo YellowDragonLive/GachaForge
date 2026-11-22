@@ -1,0 +1,38 @@
+{
+  "_comment": "20 个口播角色出图清单。与 docs/口播角色_人设20.md 一一对应。prompt_tags 为纯英文外观词，由 gen_talk_chars.py 前置 See-through 正/负词后提交本地 ComfyUI。gender=boy 时脚本自动把基础词 1girl 换成 1boy。",
+  "base": {
+    "positive": "solo, 1girl, upper body, facing viewer, looking at viewer, standing straight, arms slightly away from body, simple white background, clear neckline",
+    "negative": "chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, heavy shadow, depth of field, motion blur, extreme angle, multiple views",
+    "style": "clean anime lineart, cel shading, neutral expression, closed mouth",
+    "width": 1024,
+    "height": 1024,
+    "steps": 10,
+    "cfg": 6.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "checkpoint": "waiSimpleIllustrious_v10.safetensors",
+    "workflow": "sdxl_minimal.json"
+  },
+  "characters": [
+    {"id": 1,  "slug": "mio",     "name": "星野澪",   "gender": "girl", "track": "元气科普",   "tags": "chestnut bob hair, orange eyes, sailor collar, red neckerchief, ahoge, parted bangs"},
+    {"id": 2,  "slug": "rin",     "name": "白河凛",   "gender": "girl", "track": "毒舌吐槽",   "tags": "silver pixie cut hair, red eyes, navy blazer, white collared shirt, parted bangs"},
+    {"id": 3,  "slug": "yuki",    "name": "白雪由纪", "gender": "girl", "track": "情感树洞",   "tags": "platinum long hair tucked behind ears, blue eyes, beige cardigan, collared shirt, parted bangs"},
+    {"id": 4,  "slug": "hana",    "name": "花咲瞳",   "gender": "girl", "track": "美食",       "tags": "honey blonde twintails, green eyes, white apron over collared shirt, hair ribbon, parted bangs"},
+    {"id": 5,  "slug": "aoi",     "name": "葵",       "gender": "girl", "track": "数码测评",   "tags": "navy bob hair, cyan eyes, over-ear headphones, white shirt, thin necktie, parted bangs"},
+    {"id": 6,  "slug": "sakura",  "name": "樱庭",     "gender": "girl", "track": "日常Vlog",   "tags": "pink long hair tucked behind ears, pink eyes, sailor collar uniform, parted bangs"},
+    {"id": 7,  "slug": "mei",     "name": "芽衣",     "gender": "girl", "track": "学习教程",   "tags": "black straight bob hair, brown eyes, navy blazer, necktie, parted bangs"},
+    {"id": 8,  "slug": "luna",    "name": "露娜",     "gender": "girl", "track": "玄学星座",   "tags": "purple wavy hair, violet eyes, white blouse, purple ribbon tie, parted bangs"},
+    {"id": 9,  "slug": "kira",    "name": "琪拉",     "gender": "girl", "track": "游戏解说",   "tags": "red high ponytail, gold eyes, black jacket, stand collar shirt, parted bangs"},
+    {"id": 10, "slug": "shizuku", "name": "雫",       "gender": "girl", "track": "读书人文",   "tags": "dark teal hair bun, green eyes, high collar blouse, vest, parted bangs"},
+    {"id": 11, "slug": "nana",    "name": "奈奈",     "gender": "girl", "track": "音乐",       "tags": "twin buns hair, amber eyes, idol outfit, stand collar, parted bangs"},
+    {"id": 12, "slug": "emi",     "name": "惠美",     "gender": "girl", "track": "美妆穿搭",   "tags": "ash brown wavy bob hair, hazel eyes, light blue blouse, neckerchief, parted bangs"},
+    {"id": 13, "slug": "tsubaki", "name": "椿",       "gender": "girl", "track": "历史人文",   "tags": "black low ponytail, dark red eyes, kimono style stand collar, parted bangs"},
+    {"id": 14, "slug": "chika",   "name": "智花",     "gender": "girl", "track": "数学硬核",   "tags": "green short hair, yellow eyes, thin round glasses, white lab coat, collared shirt, parted bangs"},
+    {"id": 15, "slug": "ren",     "name": "莲",       "gender": "boy",  "track": "财经解读",   "tags": "black short hair, brown eyes, dark business suit, necktie, parted bangs"},
+    {"id": 16, "slug": "kai",     "name": "海",       "gender": "boy",  "track": "户外旅行",   "tags": "navy short hair, blue eyes, stand collar jacket, parted bangs"},
+    {"id": 17, "slug": "haru",    "name": "春",       "gender": "boy",  "track": "治愈",       "tags": "light brown soft hair, green eyes, knit polo collar, parted bangs"},
+    {"id": 18, "slug": "ryo",     "name": "凉",       "gender": "boy",  "track": "悬疑案件",   "tags": "dark blue black hair, grey eyes, trench coat stand collar, parted bangs"},
+    {"id": 19, "slug": "sora",    "name": "空",       "gender": "boy",  "track": "天文科学",   "tags": "white short hair, cyan eyes, high collar shirt, parted bangs"},
+    {"id": 20, "slug": "yuma",    "name": "悠真",     "gender": "boy",  "track": "体育解说",   "tags": "spiky brown hair, amber eyes, stand collar sports jacket, parted bangs"}
+  ]
+}
