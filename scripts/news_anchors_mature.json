@@ -1,8 +1,8 @@
 {
-  "_comment": "3 张电视台女主播立绘 · waiMatureIllustrious_v30（官方推荐：25 步 / CFG6 / DPM++ 2M / Karras，VAE 内置）；quality tags 前置、负向补 worst detail + censor；seed 与 news_anchors.json 相同以便同 seed 对比两版模型；无肤色词。",
+  "_comment": "3 张电视台女主播立绘 · waiMatureIllustrious_v30（官方推荐：25 步 / CFG6 / DPM++ 2M / Karras，VAE 内置）；quality tags 前置、负向补 worst detail + censor；seed 与 news_anchors.json 相同以便同 seed 对比两版模型；无肤色词。 构图改 cowboy shot（大腿中部以上取景）；胸口不放领带/胸牌/项链等物件，负向显式排除。 二次收紧：衬衫改 white blouse 去领带，负向加 emblem/patch 等去袖章，#02/#03 换 seed 去 NEWS 文字。 三/四次：去掉 news anchor tag（它会稳定联想 NEWS 台标文字/徽章），只留职业装；靠 black/grey blazer 区分。",
   "base": {
-    "positive": "masterpiece, best quality, amazing quality, solo, 1girl, upper body, straight-on, looking at viewer, standing, arms at sides",
-    "negative": "bad quality, worst quality, worst detail, sketch, censor, 3d, jpeg artifacts, white background, monochrome, lineart, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, collar covering chin, heavy shadow, depth of field, motion blur, extreme angle, multiple views, nude, nipples",
+    "positive": "masterpiece, best quality, amazing quality, solo, 1girl, cowboy shot, straight-on, looking at viewer, standing, arms at sides",
+    "negative": "bad quality, worst quality, worst detail, sketch, censor, 3d, jpeg artifacts, white background, monochrome, lineart, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, collar covering chin, heavy shadow, depth of field, motion blur, extreme angle, multiple views, nude, nipples, badge, name tag, logo, text, letters, watermark, necktie, ribbon tie, pearl necklace, jewelry, brooch, emblem, insignia, patch, sleeve badge, anchor symbol, epaulette, tie, striped tie",
     "style": "anime coloring, cel shading, clean lineart, neutral expression, closed mouth",
     "background": "simple background, grey background",
     "width": 1024,
@@ -20,7 +20,7 @@
       "name": "黑长直主播",
       "slug": "anchor_black",
       "track": "电视台女主播",
-      "tags": "news anchor, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer, necktie",
+      "tags": "long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer",
       "seed": 320001
     },
     {
@@ -28,16 +28,16 @@
       "name": "金发主播",
       "slug": "anchor_blonde",
       "track": "电视台女主播",
-      "tags": "news anchor, blonde hair, long hair, green eyes, huge breasts, white collared shirt, navy blue blazer, ribbon tie",
-      "seed": 310002
+      "tags": "blonde hair, long hair, green eyes, huge breasts, white blouse, black blazer",
+      "seed": 360002
     },
     {
       "id": 3,
       "name": "棕发主播",
       "slug": "anchor_brown",
       "track": "电视台女主播",
-      "tags": "news anchor, brown hair, wavy hair, purple eyes, huge breasts, white collared shirt, charcoal grey blazer, pearl necklace",
-      "seed": 310003
+      "tags": "brown hair, wavy hair, purple eyes, huge breasts, white blouse, charcoal grey blazer",
+      "seed": 330003
     }
   ]
 }
