@@ -1,0 +1,99 @@
+{
+  "_comment": "5 画师风格 × 2 角色 = 10 张。画师 tag 置顶（词表 noobai_data.json 的 artists.name 原样），沿用 cowboy shot + 胸口干净 + waiMatureIllustrious_v30。画师风格主导，style 去掉 cel shading/clean lineart。seed 固定。",
+  "base": {
+    "positive": "masterpiece, best quality, amazing quality, solo, 1girl, cowboy shot, straight-on, looking at viewer, standing, arms at sides",
+    "negative": "bad quality, worst quality, worst detail, sketch, censor, 3d, jpeg artifacts, white background, monochrome, lineart, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, collar covering chin, heavy shadow, depth of field, motion blur, extreme angle, multiple views, nude, nipples, badge, name tag, logo, text, letters, watermark, necktie, ribbon tie, pearl necklace, jewelry, brooch, emblem, insignia, patch, sleeve badge, anchor symbol, epaulette, tie, striped tie",
+    "style": "anime coloring, neutral expression, closed mouth",
+    "background": "simple background, grey background",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "cfg": 6.0,
+    "sampler": "dpmpp_2m",
+    "scheduler": "karras",
+    "checkpoint": "waiMatureIllustrious_v30.safetensors",
+    "workflow": "sdxl_minimal.json"
+  },
+  "characters": [
+    {
+      "id": 1,
+      "name": "path to nowhere · 黑长直主播",
+      "slug": "ptn_anchor_black",
+      "track": "电视台女主播",
+      "tags": "path to nowhere, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer",
+      "seed": 410000
+    },
+    {
+      "id": 2,
+      "name": "path to nowhere · 金发主播",
+      "slug": "ptn_anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "path to nowhere, blonde hair, long hair, green eyes, huge breasts, white blouse, black blazer",
+      "seed": 410001
+    },
+    {
+      "id": 3,
+      "name": "na tarapisu153 · 黑长直主播",
+      "slug": "t153_anchor_black",
+      "track": "电视台女主播",
+      "tags": "na tarapisu153, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer",
+      "seed": 410002
+    },
+    {
+      "id": 4,
+      "name": "na tarapisu153 · 金发主播",
+      "slug": "t153_anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "na tarapisu153, blonde hair, long hair, green eyes, huge breasts, white blouse, black blazer",
+      "seed": 410003
+    },
+    {
+      "id": 5,
+      "name": "iumu · 黑长直主播",
+      "slug": "iumu_anchor_black",
+      "track": "电视台女主播",
+      "tags": "iumu, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer",
+      "seed": 410004
+    },
+    {
+      "id": 6,
+      "name": "iumu · 金发主播",
+      "slug": "iumu_anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "iumu, blonde hair, long hair, green eyes, huge breasts, white blouse, black blazer",
+      "seed": 410005
+    },
+    {
+      "id": 7,
+      "name": "quasarcake · 黑长直主播",
+      "slug": "qc_anchor_black",
+      "track": "电视台女主播",
+      "tags": "quasarcake, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer",
+      "seed": 410006
+    },
+    {
+      "id": 8,
+      "name": "quasarcake · 金发主播",
+      "slug": "qc_anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "quasarcake, blonde hair, long hair, green eyes, huge breasts, white blouse, black blazer",
+      "seed": 410007
+    },
+    {
+      "id": 9,
+      "name": "xiaoluo xl · 黑长直主播",
+      "slug": "xl_anchor_black",
+      "track": "电视台女主播",
+      "tags": "xiaoluo xl, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer",
+      "seed": 410008
+    },
+    {
+      "id": 10,
+      "name": "xiaoluo xl · 金发主播",
+      "slug": "xl_anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "xiaoluo xl, blonde hair, long hair, green eyes, huge breasts, white blouse, black blazer",
+      "seed": 410009
+    }
+  ]
+}
