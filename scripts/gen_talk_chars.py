@@ -75,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", type=int, nargs="*", help="只出指定 id（空格分隔）")
     ap.add_argument("--force", action="store_true", help="覆盖已存在的图")
     ap.add_argument("--out", type=str, default="", help="输出目录（默认 data/outputs/talk_chars_<日期>）")
-    ap.add_argument("--seed-base", type=int, default=200000, help="seed 基数，第 i 个角色 = base+i")
+    ap.add_argument("--seed-base", type=int, default=None,
+                    help="seed 基数（第 i 个角色 = base+i）；不传则优先用清单里每个角色的固定 seed，保证复跑可复现")
     ap.add_argument("--timeout", type=int, default=300, help="单张出图超时秒数")
     args = ap.parse_args(argv)
 
@@ -126,7 +127,9 @@ def main(argv: list[str] | None = None) -> int:
             skipped += 1
             continue
         pos, neg = final_prompts(base, ch)
-        seed = args.seed_base + ch["id"]
+        # 清单里的固定 seed 优先：已逐张验收过的图复跑必须可复现（#10 曾随机抽到黄脸绿底）
+        seed = (args.seed_base + ch["id"]) if args.seed_base is not None \
+            else (ch.get("seed") or 200000 + ch["id"])
         print(f"[gen] #{ch['id']:02d} {ch['name']} seed={seed} 提交中…", flush=True)
         try:
             wf = client.build_workflow(profile=profile, prompt=pos, negative=neg, seed=seed,
