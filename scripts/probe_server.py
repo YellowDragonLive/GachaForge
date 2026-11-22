@@ -14,6 +14,9 @@ uvicorn 报 [Errno 10048] 立刻退出，bat 又把窗口关掉 —— 用户只
 """
 from __future__ import annotations
 
+import os
+import re
+import signal
 import subprocess
 import socket
 import sys
@@ -49,12 +52,43 @@ def is_up(host: str, port: int, timeout: float = 1.5) -> bool:
         return False
 
 
+def _listeners_linux(port: int) -> list[int]:
+    """Linux: 从 ss -ltnp 的 pid= 取监听者；ss 不在就退回 lsof。不依赖 psutil。"""
+    pids: set[int] = set()
+    try:
+        out = subprocess.run(["ss", "-ltnp"], capture_output=True, timeout=10).stdout or b""
+        text = out.decode("utf-8", errors="replace")
+        for line in text.splitlines():
+            # 本地地址列形如 127.0.0.1:8765 / [::]:8765 / *:8765
+            if not re.search(rf"[:]{port}\b", line):
+                continue
+            for m in re.finditer(r"pid=(\d+)", line):
+                pids.add(int(m.group(1)))
+    except Exception:
+        pass
+    if not pids:
+        try:
+            out = subprocess.run(
+                ["lsof", "-tiTCP:" + str(port), "-sTCP:LISTEN"],
+                capture_output=True, timeout=10,
+            ).stdout or b""
+            for token in out.decode("utf-8", errors="replace").split():
+                if token.isdigit():
+                    pids.add(int(token))
+        except Exception:
+            pass
+    return sorted(pids)
+
+
 def listeners(port: int) -> list[int]:
     """netstat -ano 解析 LISTENING 行；不依赖 psutil。
 
-    netstat 在中文 Windows 输出本地编码，必须防御式解码——字段是 ASCII，
+    Windows 下 netstat 输出本地编码，必须防御式解码——字段是 ASCII，
     个别字节解不出不影响解析。之前用 text=True 在这台机器上直接抛 UnicodeDecodeError。
+    Linux 下走 ss/lsof，见 _listeners_linux。
     """
+    if os.name != "nt":
+        return _listeners_linux(port)
     try:
         out = subprocess.run(
             ["netstat", "-ano", "-p", "tcp"],
@@ -76,6 +110,12 @@ def listeners(port: int) -> list[int]:
 
 def proc_command(pid: int) -> str:
     """只取命令行做归属校验；拿不到就返回空串（宁可跳过，不可误杀）。"""
+    if os.name != "nt":
+        try:
+            raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+            return raw.replace(b"\x00", b" ").decode("utf-8", errors="replace").strip()
+        except Exception:
+            return ""
     ps = (
         '$p=Get-CimInstance Win32_Process -Filter "ProcessId = %d";'
         'if($p){$p.CommandLine}' % pid
@@ -104,11 +144,21 @@ def kill_stale(host: str, port: int) -> int:
             print(f"[kill] SKIP pid {pid} - not the gacha server ({cmd[:120] or 'unknown'})")
             print(f"[kill] port {port} is held by another program; free it manually")
             return 1
-        r = subprocess.run(
-            ["taskkill", "/PID", str(pid), "/F"],
-            capture_output=True, timeout=15,
-        )
-        msg = ((r.stdout or b"") + (r.stderr or b"")).decode("utf-8", errors="replace").strip()
+        if os.name == "nt":
+            r = subprocess.run(
+                ["taskkill", "/PID", str(pid), "/F"],
+                capture_output=True, timeout=15,
+            )
+            msg = ((r.stdout or b"") + (r.stderr or b"")).decode("utf-8", errors="replace").strip()
+        else:
+            try:
+                os.kill(pid, signal.SIGTERM)
+                msg = "SIGTERM"
+            except ProcessLookupError:
+                msg = "already gone"
+            except PermissionError as exc:
+                print(f"[kill] SKIP pid {pid} - no permission: {exc}")
+                return 1
         print(f"[kill] stopped old server pid {pid}: {msg[:120]}")
         killed = True
     if killed:
@@ -117,6 +167,17 @@ def kill_stale(host: str, port: int) -> int:
             if not is_up(connect_host(host), port, 0.3):
                 break
             time.sleep(0.25)
+        if os.name != "nt" and is_up(connect_host(host), port, 0.3):
+            # Linux 上 SIGTERM 有时被 uvicorn 忽略（卡在 worker 里），补一记 SIGKILL。
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            for _ in range(20):
+                if not is_up(connect_host(host), port, 0.3):
+                    break
+                time.sleep(0.25)
     if is_up(connect_host(host), port, 0.5):
         print(f"[kill] port {port} still busy after cleanup")
         return 1

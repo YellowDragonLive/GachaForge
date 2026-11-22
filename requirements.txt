@@ -9,6 +9,9 @@ alembic==1.20.1
 httpx==0.28.1
 websockets==17.4
 Pillow==13.0.0
+# backend/app/core/semantics.py 顶层无条件 import numpy；Windows runtime 自带，
+# Linux 全新环境必须显式声明，否则服务在 import 阶段就起不来。
+numpy==2.5.4
 # 本地 ONNX 文本嵌入（语义抽卡）不在此清单里，也不需要 pip 下载：
 # 本机「艺术家智能选择」.venv 已有 onnxruntime 1.27.0 / tokenizers 0.23.1，
 # 由 scripts/vendor_deps.py 直接搬进 vendor/pydeps/，start.bat 自动挂载 PYTHONPATH。

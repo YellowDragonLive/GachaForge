@@ -2,6 +2,8 @@
 __pycache__/
 *.py[cod]
 *$py.class
+# Linux 首次启动在项目内自建的解释器（Windows 侧用 runtime/python）
+.venv/
 
 # OS generated files
 .DS_Store
