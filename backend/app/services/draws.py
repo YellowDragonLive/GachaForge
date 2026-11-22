@@ -8,7 +8,6 @@ draw_profiles / session_loras / session_recipes），不再存重复 JSON。
 from __future__ import annotations
 
 import copy
-from pathlib import Path
 import json
 import random
 import re
@@ -20,10 +19,10 @@ from sqlalchemy.orm import Session
 from ..core import recipes as recipe_core
 from ..core.pools import apply_filter_spec, build_prompt, draw_pull, pick_pools
 from ..errors import BadRequestError, ConflictError, NotFoundError
-from ..models import (Draw, DrawSession, DrawSlot, DrawSlotTag, GenProfile,
+from ..models import (Draw, DrawSession, DrawSlot, DrawSlotTag,
                       GenerationJob, JobSnapshot, Image, ImageAsset, Pool, Recipe,
                       SessionLora, SessionProfile, SessionRecipe,
-                      SessionRecipeSlot, ProfileParam, SlotExtra)
+                      SessionRecipeSlot, SlotExtra)
 from . import pools as pool_svc
 from . import facets as facet_svc
 
@@ -92,176 +91,48 @@ def delete_recipe(db: Session, recipe_id: int) -> None:
     db.commit()
 
 
-# ---------------- 参数预设 ----------------
-
-DEFAULT_PROFILE = {
-    "name": "默认 SDXL", "checkpoint": "", "loras": [], "steps": 20, "cfg": 6.0,
-    "sampler": "euler_ancestral", "scheduler": "normal", "width": 1024,
-    "height": 1360, "positive": "", "negative": "worst quality, low quality",
-    "workflow": "sdxl_minimal.json",
-}
-
-# See-through / 2.5D 绑骨的输入立绘约束（用户 2026-11-21 给的硬要求原文）。
-# 两个字段都是预设的一等字段，设置页和调参抽屉都能改；这里只是新库种子。
-SEETHROUGH_PROMPT = (
-    "solo, 1girl, upper body, facing viewer, looking at viewer, standing straight, "
-    "arms slightly away from body, open hands, simple white background, "
-    "clean anime lineart, cel shading, clear neckline, neutral expression"
-)
-SEETHROUGH_NEGATIVE = (
-    "complex background, chair, desk, holding object, hands on face, crossed arms, "
-    "hair covering eyes, hair over neck, heavy shadow, depth of field, "
-    "motion blur, extreme angle, multiple views"
-)
-
-# 三套 base 预设，覆盖所有已注册 workflow。按名字幂等创建（不覆盖已有同名预设）。
-# extras 里的 key/value 会写入 profile_params 表，不改主表结构。
-BASE_PROFILES: list[dict[str, Any]] = [
-    DEFAULT_PROFILE,
-    {
-        # Turbo 组合：10 步 + CFG 1.0 + turbo LoRA 必须成套。缺 LoRA 或把 CFG 抬到
-        # 4.5（那是 Base 模式的取值），10 步的 latent 根本没收敛，CFG 再放大就成色块。
-        "name": "默认 Anima", "checkpoint": "", "steps": 10, "cfg": 1.0,
-        "loras": [{"name": "anima-turbo-lora-v0.2.safetensors", "weight": 1.0}],
-        "sampler": "euler", "scheduler": "normal", "width": 1024,
-        "height": 1344, "positive": "", "negative": "worst quality, low quality",
-        "workflow": "anima.json",
-        "extras": {"clip": "qwen_3_06b_base.safetensors",
-                   "vae": "qwen_image_vae.safetensors"},
-    },
-    {
-        "name": "默认 MOSS", "checkpoint": "", "loras": [], "steps": 8, "cfg": 1.0,
-        "sampler": "euler", "scheduler": "simple", "width": 768,
-        "height": 768, "positive": "", "negative": "",
-        "workflow": "moss.json",
-        "extras": {"clip": "qwen3.5_9b_w4a8_gptq.safetensors",
-                   "vae": "flux2-vae_small.safetensors"},
-    },
-    {
-        # 1:1 正方画布 + 胸像 + 双臂离身 + 纯白背景：See-through / rig-c/parts
-        # 的输入硬要求。用 SDXL 而不是 8/10 步蒸馏模型：CFG=1 时 negative 完全
-        # 不起作用，而这个预设的一半约束就写在 negative 里。
-        "name": "See-through 立绘 Base",
-        "checkpoint": "", "loras": [], "steps": 20, "cfg": 6.0,
-        "sampler": "euler_ancestral", "scheduler": "normal",
-        "width": 1024, "height": 1024,
-        "positive": SEETHROUGH_PROMPT, "negative": SEETHROUGH_NEGATIVE,
-        "workflow": "sdxl_minimal.json",
-    },
-]
+# ---------------- 参数预设（唯一真相在 backend/presets/gen_profiles.json） ----------------
+# 这里只做薄封装：读路径全部走文件，写路径写文件后全量投影回库（外键锚点）。
+# 具体存储、锁、原子写、投影逻辑都在 core/presets.py，别在本文件再造第二份真相。
+from ..core import presets as preset_svc  # noqa: E402  就近导入，保持分区清晰
 
 
-def profile_out(row: GenProfile, db: Session | None = None) -> dict:
-    out = {"id": row.id, "name": row.name, "checkpoint": row.checkpoint,
-           "loras": json.loads(row.loras_json or "[]"), "steps": row.steps,
-           "cfg": row.cfg, "sampler": row.sampler, "scheduler": row.scheduler,
-           "width": row.width, "height": row.height,
-           "positive": getattr(row, "positive", "") or "",
-           "negative": row.negative, "workflow": row.workflow}
-    # 模型族专有参数（clip/vae 等）按 workflow 分包，平铺回出参供前端编辑。
-    if db is not None:
-        for pp in db.scalars(select(ProfileParam).where(
-                ProfileParam.profile_id == row.id)).all():
-            try:
-                out[pp.key] = json.loads(pp.value_json)
-            except Exception:
-                pass
-    return out
+def profile_out(row: dict[str, Any], db: Session | None = None) -> dict:
+    """文件里的预设已经是出参形状，clip/vae 平铺在同一层。db 参数保留兼容。"""
+    return copy.deepcopy(row)
 
 
 def list_profiles(db: Session) -> list[dict]:
-    return [profile_out(r, db) for r in db.scalars(select(GenProfile).order_by(GenProfile.id)).all()]
+    return preset_svc.load_profiles()
 
 
-def ensure_default_profile(db: Session) -> GenProfile:
-    """确保三套 base 预设存在（幂等，按名字判重）。返回第一条供 fallback。"""
-    first: GenProfile | None = None
-    for tmpl in BASE_PROFILES:
-        row = db.scalar(select(GenProfile).where(GenProfile.name == tmpl["name"]))
-        if row is None:
-            fields = {k: v for k, v in tmpl.items() if k not in ("loras", "extras")}
-            # loras 以前被硬编码成 "[]"，模板里写了也白写；Turbo 预设靠它带 turbo LoRA。
-            row = GenProfile(**fields, loras_json=_dump(tmpl.get("loras") or []))
-            db.add(row)
-            db.flush()
-            # 模型族专有参数写入 profile_params（clip/vae 等）
-            extras = tmpl.get("extras") or {}
-            wid = Path(str(tmpl.get("workflow") or "sdxl")).stem
-            for key, value in extras.items():
-                db.add(ProfileParam(
-                    profile_id=row.id, workflow_id=wid,
-                    key=key, value_json=_dump(value)))
-            db.commit()
-            db.refresh(row)
-        if first is None:
-            first = row
-    return first  # type: ignore[return-value]
+def ensure_default_projection(db: Session) -> int:
+    """启动时从文件全量投影到库；预设本身永远以文件为准。"""
+    return preset_svc.sync_projection(db)
 
 
 def upsert_profile(db: Session, data: dict) -> dict:
-    name = str(data["name"]).strip()
-    if not name:
-        raise BadRequestError("预设名不能为空")
-    row = db.get(GenProfile, data["id"]) if data.get("id") else None
-    if row is None:
-        # 无 id：按名字找（同名=就地更新）；带 id 但找不到：报错而不是静默新建
-        row = db.scalar(select(GenProfile).where(GenProfile.name == name))
-        if row is None and data.get("id"):
-            raise NotFoundError(f"预设 #{data['id']} 不存在")
-    if row is None:
-        row = GenProfile(name=name)
-        db.add(row)
-    elif data.get("id") is None or row.id == data["id"]:
-        clash = db.scalar(select(GenProfile).where(
-            GenProfile.name == name, GenProfile.id != row.id))
-        if clash:
-            raise ConflictError(f"已有同名预设「{name}」(# {clash.id})，换个名字")
-    row.name = name
-    for key in ("checkpoint", "steps", "cfg", "sampler", "scheduler", "width",
-                "height", "positive", "negative", "workflow"):
-        if key in data:
-            setattr(row, key, data[key])
-    # partial update 语义：没传 loras 就别写，别把已有 LoRA 洗掉。
-    # 新建时 ORM 默认 loras_json="[]"，所以不传也安全。
-    if "loras" in data:
-        row.loras_json = _dump(data.get("loras") or [])
-    db.flush()
-    # 模型族专有参数（clip/vae 等）：按当前 workflow 分包存，不动主表结构。
-    wid = Path(str(row.workflow or "sdxl")).stem
-    for key in ("clip", "vae"):
-        if key in data:
-            existing = db.scalar(select(ProfileParam).where(
-                ProfileParam.profile_id == row.id,
-                ProfileParam.workflow_id == wid, ProfileParam.key == key))
-            if existing is None:
-                existing = ProfileParam(profile_id=row.id, workflow_id=wid, key=key)
-                db.add(existing)
-            existing.value_json = _dump(data[key])
-    db.commit()
-    db.refresh(row)
-    return profile_out(row, db)
+    out = preset_svc.upsert(data)
+    preset_svc.sync_projection(db)
+    return out
 
 
 def delete_profile(db: Session, profile_id: int) -> dict:
-    row = db.get(GenProfile, profile_id)
-    if row is None:
-        raise NotFoundError(f"预设 #{profile_id} 不存在")
+    # 引用检查在库上做（配方存在库里，文件不关心谁引用它）。
     used = db.scalar(select(func.count()).select_from(Recipe)
                      .where(Recipe.gen_profile_id == profile_id)) or 0
     if used:
-        raise ConflictError(
-            f"预设「{row.name}」被 {used} 个配方引用，先去配方里换掉它再删")
-    name = row.name
-    db.delete(row)
-    db.commit()
-    return {"deleted": profile_id, "name": name}
+        from ..errors import ConflictError
+        row = preset_svc.get_profile(profile_id)
+        label = row["name"] if row else f"#{profile_id}"
+        raise ConflictError(f"预设「{label}」被 {used} 个配方引用，先去配方里换掉它再删")
+    out = preset_svc.delete(profile_id)
+    preset_svc.sync_projection(db)
+    return out
 
 
 def resolve_profile(db: Session, profile_id: int | None) -> dict:
-    row = db.get(GenProfile, profile_id) if profile_id else None
-    if row is None:
-        row = ensure_default_profile(db)
-    return profile_out(row, db)
+    return preset_svc.resolve(profile_id)
 
 
 # ---------------- 会话快照（关系表） ----------------

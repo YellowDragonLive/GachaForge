@@ -147,15 +147,20 @@ class GenerationWorker(threading.Thread):
                 wf_name = profile.get("workflow") or "sdxl_minimal.json"
             prefix = f"gacha_s{draw.session_id}_d{draw.id}"
 
-            # 模型专有参数（Anima 的 clip/vae 等）从 profile_params 合入 profile；
-            # 这样 spec 的 profile:key 来源对三种 workflow 都成立。
-            for pp in db.scalars(select(ProfileParam).where(
+            # 模型专有参数（clip/vae）是预设的一等字段，新 Job 快照的 profile
+            # 里已经平铺；老快照没有时回落到投影表，保证升级前排队的任务不炸。
+            for key in ("clip", "vae"):
+                if profile.get(key):
+                    continue
+                pp = db.scalar(select(ProfileParam).where(
                     ProfileParam.profile_id == (profile.get("id") or -1),
-                    ProfileParam.workflow_id == Path(wf_name).stem)).all():
-                try:
-                    profile[pp.key] = json.loads(pp.value_json)
-                except Exception:
-                    pass
+                    ProfileParam.workflow_id == Path(wf_name).stem,
+                    ProfileParam.key == key))
+                if pp is not None:
+                    try:
+                        profile[key] = json.loads(pp.value_json)
+                    except Exception:
+                        pass
             wf_spec = client.workflows.load(wf_name)
             workflow = client.build_workflow(
                 profile=profile, prompt=prompt_text, negative=negative_text,

@@ -50,6 +50,7 @@ class Settings:
     outputs_dir: Path
     thumbs_dir: Path
     workflow_dir: Path
+    presets_file: Path
     wildcards_dir: Path
     frontend_dir: Path
     token: str
@@ -67,6 +68,8 @@ class Settings:
             raise RuntimeError(f"workflow 模板目录不存在: {self.workflow_dir}")
         if not list(self.workflow_dir.glob("*.json")):
             raise RuntimeError(f"workflow 模板目录里没有 .json: {self.workflow_dir}")
+        if not self.presets_file.is_file():
+            raise RuntimeError(f"预设文件不存在（唯一真相，不可自动生成）: {self.presets_file}")
         if not self.frontend_dir.is_dir():
             raise RuntimeError(f"前端目录不存在: {self.frontend_dir}")
         if not (self.frontend_dir / "index.html").is_file():
@@ -90,6 +93,7 @@ class Settings:
             "outputs_dir": str(self.outputs_dir),
             "thumbs_dir": str(self.thumbs_dir),
             "workflow_dir": str(self.workflow_dir),
+            "presets_file": str(self.presets_file),
             "wildcards_dir": str(self.wildcards_dir),
             "wildcards_ready": self.wildcards_dir.is_dir(),
             "workflows": sorted(p.name for p in self.workflow_dir.glob("*.json")),
@@ -116,6 +120,8 @@ def get_settings() -> Settings:
             outputs_dir=_as_path(os.environ.get("GACHA_OUTPUTS_DIR"), "data/outputs"),
             thumbs_dir=_as_path(os.environ.get("GACHA_THUMBS_DIR"), "data/thumbs"),
             workflow_dir=_as_path(os.environ.get("GACHA_WORKFLOW_DIR"), "backend/workflows"),
+            presets_file=_as_path(os.environ.get("GACHA_PRESETS_FILE"),
+                                  "backend/presets/gen_profiles.json"),
             wildcards_dir=_as_path(
                 os.environ.get("GACHA_WILDCARDS_DIR"),
                 "vendor/stable-diffusion-webui-wildcards/wildcards"),

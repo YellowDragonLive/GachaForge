@@ -78,11 +78,16 @@ else:
         subprocess.run([sys.executable, _script, *_args], cwd=ROOT,
                        env=_env, check=True)
 
+# 预设文件同样要隔离：冒烟会 POST/DELETE /api/gen-profiles，不隔离会改掉
+# backend/presets/gen_profiles.json 这个唯一真相（真实配置全被洗掉）。
+SMOKE_PRESETS = SMOKE_DIR / "gen_profiles.json"
+shutil.copy2(ROOT / "backend" / "presets" / "gen_profiles.json", SMOKE_PRESETS)
 os.environ.update({
     "GACHA_COMFY_MOCK": "1",
     "GACHA_DB_PATH": str(SMOKE_DB),
     "GACHA_OUTPUTS_DIR": str(SMOKE_DIR / "outputs"),
     "GACHA_THUMBS_DIR": str(SMOKE_DIR / "thumbs"),
+    "GACHA_PRESETS_FILE": str(SMOKE_PRESETS),
 })
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -171,12 +176,15 @@ def main() -> int:
         check("卡池已导入", len(pools) > 100, f"{len(pools)} 池")
         check("内置配方存在", len(recipes) >= 3, f"{len(recipes)} 个")
         check("默认参数预设存在", len(profiles) >= 1)
-        from backend.app.services.draws import SEETHROUGH_NEGATIVE, SEETHROUGH_PROMPT
+        from backend.app.core.presets import load_profiles
         see = next((p for p in profiles if p["name"] == "See-through 立绘 Base"), None)
-        check("See-through base 预设已随启动落库", bool(see))
+        check("See-through base 预设已随启动从文件投影", bool(see))
+        on_disk = next((p for p in load_profiles()
+                        if p["name"] == "See-through 立绘 Base"), None)
         check("See-through 预设正/负提示词完整",
-              bool(see) and see.get("positive") == SEETHROUGH_PROMPT
-              and see.get("negative") == SEETHROUGH_NEGATIVE
+              bool(see) and bool(on_disk)
+              and see.get("positive") == on_disk["positive"]
+              and see.get("negative") == on_disk["negative"]
               and see.get("width") == 1024 and see.get("height") == 1024,
               f"positive={len(see.get('positive') or '') if see else 0} "
               f"negative={len(see.get('negative') or '') if see else 0}")

@@ -17,7 +17,7 @@ from .config import get_settings
 from .db import SessionLocal, init_db
 from .errors import AppError, fail_payload
 from .logging import configure, emit, new_request_id
-from .services.draws import ensure_default_profile
+from .services.draws import ensure_default_projection
 from .worker import GenerationWorker
 
 
@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
     init_db()                          # 兜底建表；正式迁移走 scripts/init_db.py
     db = SessionLocal()
     try:
-        ensure_default_profile(db)
+        ensure_default_projection(db)  # 文件 → 库投影，只为配方外键提供锚点
     finally:
         db.close()
     worker = GenerationWorker(s)

@@ -9,8 +9,8 @@
   * 原图与缩略图按原相对路径移动到 data/archive/<时间戳>/，可一键回滚；
   * 字典（568 池 / 32490 词条 / 内置配方）在新空库里由
     scripts/migrate_legacy.py --if-empty 重新导入，内容不变、id 重新分配；
-  * 用户配置（参数预设里的 checkpoint / LoRA、自建配方）从归档库按名字
-    迁回新库，不会因重建丢失；
+  * 预设的唯一真相是 backend/presets/gen_profiles.json（不随库重建），
+    重建后从文件全量投影到新库；自建配方从归档库按名字迁回；
   * 归档库只作只读备份，不提供从 0001_initial 升级到 v2 的路径。
 
 手册见 docs/运维_启动与验收.md「清空重建」小节。
@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sqlite3
 import subprocess
@@ -56,40 +57,45 @@ def relative_dest(p: Path) -> Path:
 def restore_config(old_db: Path, new_db: Path) -> dict:
     """把「配置」从归档库迁回新库：不是运行数据，清空不该丢。
 
-    参数预设按 name 更新（保留用户设置的 checkpoint / LoRA / 采样参数），
-    自建配方按 name 补插；字典池与词条由 migrate_legacy 重建，不动。
+    参数预设的唯一真相已迁到 backend/presets/gen_profiles.json，不再从归档库
+    回迁（否则旧库里的过期 checkpoint 会覆盖文件里的最新配置）。这里只把文件
+    全量投影到新库的 gen_profiles / profile_params，作为配方外键的锚点。
+    自建配方仍按 name 从归档库补插；字典池与词条由 migrate_legacy 重建。
     """
+    from backend.app.core import presets as preset_svc
+
     if not old_db.is_file():
         return {"profiles": 0, "recipes": 0, "reason": f"归档库不存在: {old_db}"}
     conn = sqlite3.connect(new_db)
     try:
         stats = {"profiles": 0, "recipes": 0}
-        p_cols = [r[1] for r in conn.execute("pragma table_info(gen_profiles)")]
-        p_insert = [c for c in p_cols if c != "id"]
-        p_update = [c for c in p_cols
-                    if c not in ("id", "name", "created_at")]
+        # 预设：文件 → 库投影（单列写入，避免手写 SQL 漏 positive 等新列）
+        profiles = preset_svc.load_profiles()
+        conn.execute("DELETE FROM profile_params")
+        conn.execute("DELETE FROM gen_profiles")
         conn.execute("ATTACH DATABASE ? AS old", (str(old_db),))
-        old_profiles = conn.execute(
-            f'select {",".join(p_cols)} from old.gen_profiles').fetchall()
-        for row in old_profiles:
-            data = dict(zip(p_cols, row))
-            found = conn.execute("select id from main.gen_profiles where name=?",
-                                 (data["name"],)).fetchone()
-            fields = {k: data[k] for k in p_update
-                      if data[k] not in (None, "")}
-            if found:
-                if fields:
+        for p in profiles:
+            cols = ("id", "name", "checkpoint", "steps", "cfg", "sampler",
+                    "scheduler", "width", "height", "positive", "negative",
+                    "workflow", "seed_policy")
+            vals = (p["id"], p["name"], p.get("checkpoint", ""), p["steps"],
+                    p["cfg"], p["sampler"], p["scheduler"], p["width"],
+                    p["height"], p.get("positive", ""), p.get("negative", ""),
+                    p["workflow"], p.get("seed_policy", "draw_seed"))
+            conn.execute(
+                f"insert into main.gen_profiles ({','.join(cols)}) values "
+                f"({','.join('?' for _ in cols)})", vals)
+            loras = json.dumps(p.get("loras") or [], ensure_ascii=False)
+            conn.execute("update main.gen_profiles set loras_json=? where id=?",
+                         (loras, p["id"]))
+            wid = Path(str(p.get("workflow") or "sdxl")).stem
+            for key in ("clip", "vae"):
+                if key in p:
                     conn.execute(
-                        "update main.gen_profiles set "
-                        + ",".join(f"{k}=?" for k in fields)
-                        + " where id=?", (*fields.values(), found[0]))
-                stats["profiles"] += 1
-            else:
-                conn.execute(
-                    f'insert into main.gen_profiles ({",".join(p_insert)}) values '
-                    f'({",".join("?" for _ in p_insert)})',
-                    tuple(data[c] for c in p_insert))
-                stats["profiles"] += 1
+                        "insert into profile_params(profile_id,workflow_id,key,value_json) "
+                        "values(?,?,?,?)",
+                        (p["id"], wid, key, json.dumps(p[key], ensure_ascii=False)))
+            stats["profiles"] += 1
         r_cols = [r[1] for r in conn.execute("pragma table_info(recipes)")]
         r_write = [c for c in r_cols if c != "id"]
         old_recipes = conn.execute(

@@ -1,0 +1,213 @@
+[
+  {
+    "id": 1,
+    "name": "探针B改名",
+    "checkpoint": "waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors",
+    "loras": [
+      {
+        "name": "anima-turbo-lora-v0.2.safetensors",
+        "weight": 1
+      }
+    ],
+    "steps": 10,
+    "cfg": 5.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1360,
+    "positive": "",
+    "negative": "(worst quality, low quality, ugly), poorly drawn hands, poorly drawn feet, poorly drawn face, out of frame, mutation, mutated, extra limbs, extra legs, extra arms, disfigured, deformed, cross-eye, blurry, (bad art, bad anatomy), blurred, text, watermark,",
+    "workflow": "sdxl_minimal.json",
+    "seed_policy": "draw_seed"
+  },
+  {
+    "id": 2,
+    "name": "1",
+    "checkpoint": "waiIllustriousSDXL_v170.safetensors",
+    "loras": [
+      {
+        "name": "L4.0韶恩.safetensors",
+        "weight": 0.8
+      }
+    ],
+    "steps": 12,
+    "cfg": 5.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1360,
+    "positive": "",
+    "negative": "(worst quality, low quality, ugly:1.4), poorly drawn hands, poorly drawn feet, poorly drawn face, out of frame, mutation, mutated, extra limbs, extra legs, extra arms, disfigured, deformed, cross-eye, blurry, (bad art, bad anatomy:1.4), blurred, text, watermark,",
+    "workflow": "sdxl_minimal.json",
+    "seed_policy": "draw_seed"
+  },
+  {
+    "id": 3,
+    "name": "2",
+    "checkpoint": "waiIllustriousSDXL_v170.safetensors",
+    "loras": [
+      {
+        "name": "L4.0韶恩.safetensors",
+        "weight": 1
+      }
+    ],
+    "steps": 8,
+    "cfg": 5.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 888,
+    "height": 1024,
+    "positive": "",
+    "negative": "(worst quality, low quality, ugly:1.4), poorly drawn hands, poorly drawn feet, poorly drawn face, out of frame, mutation, mutated, extra limbs, extra legs, extra arms, disfigured, deformed, cross-eye, blurry, (bad art, bad anatomy:1.4), blurred, text, watermark,",
+    "workflow": "sdxl_minimal.json",
+    "seed_policy": "draw_seed"
+  },
+  {
+    "id": 4,
+    "name": "3",
+    "checkpoint": "waiIllustriousSDXL_v170.safetensors",
+    "loras": [
+      {
+        "name": "neg4all_bdsqlsz_xl_V91.safetensors",
+        "weight": 1.2
+      }
+    ],
+    "steps": 15,
+    "cfg": 6.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1024,
+    "positive": "solo,upper body, facing viewer, looking at viewer, standing straight, simple white background,  clear neckline, neutral expression",
+    "negative": "worst quality, low quality, ugly, poorly drawn hands, poorly drawn feet, poorly drawn face, out of frame, mutation, mutated, extra limbs, extra legs, extra arms, disfigured, deformed, cross-eye, blurry, bad art, bad anatomy blurred, text, watermark,",
+    "workflow": "sdxl_minimal.json",
+    "seed_policy": "draw_seed"
+  },
+  {
+    "id": 5,
+    "name": "默认 SDXL",
+    "checkpoint": "waiSimpleIllustrious_v10.safetensors",
+    "loras": [],
+    "steps": 10,
+    "cfg": 6.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1360,
+    "positive": "",
+    "negative": "worst quality, low quality",
+    "workflow": "sdxl_minimal.json",
+    "seed_policy": "draw_seed"
+  },
+  {
+    "id": 6,
+    "name": "默认 Anima",
+    "checkpoint": "waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors",
+    "loras": [
+      {
+        "name": "anima-turbo-lora-v0.2.safetensors",
+        "weight": 1.0
+      }
+    ],
+    "steps": 10,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1344,
+    "positive": "",
+    "negative": "worst quality, low quality",
+    "workflow": "anima.json",
+    "seed_policy": "draw_seed",
+    "clip": "qwen_3_06b_base.safetensors",
+    "vae": "qwen_image_vae.safetensors"
+  },
+  {
+    "id": 7,
+    "name": "默认 MOSS",
+    "checkpoint": "moss_image_sft_turbo_int8_convrot.safetensors",
+    "loras": [],
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "width": 832,
+    "height": 1216,
+    "positive": "",
+    "negative": "",
+    "workflow": "moss.json",
+    "seed_policy": "draw_seed",
+    "clip": "qwen3.5_9b_w4a8_gptq.safetensors",
+    "vae": "flux2-vae_small.safetensors"
+  },
+  {
+    "id": 8,
+    "name": "写实 MOSS",
+    "checkpoint": "moss_image_sft_turbo_int8_convrot.safetensors",
+    "loras": [],
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "width": 832,
+    "height": 1216,
+    "positive": "",
+    "negative": "",
+    "workflow": "moss.json",
+    "seed_policy": "draw_seed",
+    "clip": "qwen3.5_9b_w4a8_gptq.safetensors",
+    "vae": "flux2-vae_small.safetensors"
+  },
+  {
+    "id": 9,
+    "name": "See-through 立绘 anima",
+    "checkpoint": "waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors",
+    "loras": [],
+    "steps": 10,
+    "cfg": 1.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1024,
+    "positive": "solo, 1girl, upper body, facing viewer, looking at viewer, standing straight, arms slightly away from body, open hands, simple white background, clean anime lineart, cel shading, clear neckline, neutral expression",
+    "negative": "complex background, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, heavy shadow, depth of field, motion blur, extreme angle, multiple views",
+    "workflow": "anima.json",
+    "seed_policy": "draw_seed",
+    "clip": "qwen_3_06b_base.safetensors",
+    "vae": "qwen_image_vae.safetensors"
+  },
+  {
+    "id": 10,
+    "name": "See-through 立绘 Base",
+    "checkpoint": "waiSimpleIllustrious_v10.safetensors",
+    "loras": [],
+    "steps": 10,
+    "cfg": 6.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "width": 1024,
+    "height": 1024,
+    "positive": "solo, 1girl, upper body, facing viewer, looking at viewer, standing straight, arms slightly away from body,simple white background, clear neckline,",
+    "negative": "chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, heavy shadow, depth of field, motion blur, extreme angle, multiple views",
+    "workflow": "sdxl_minimal.json",
+    "seed_policy": "draw_seed"
+  },
+  {
+    "id": 11,
+    "name": "MOSS 写实摄影",
+    "checkpoint": "moss_image_sft_turbo_int8_convrot.safetensors",
+    "loras": [],
+    "steps": 8,
+    "cfg": 1.0,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "width": 832,
+    "height": 1216,
+    "positive": "photorealistic natural unedited photograph, shot on a full-frame camera with an 85mm f/1.4 lens, soft diffused natural light with gentle directional shadows, realistic skin texture with visible pores and fine natural imperfections, shallow depth of field, true-to-life colors, restrained cinematic color grading, subtle film grain, sharp focus on the subject, professional editorial photography, highly detailed",
+    "negative": "worst quality, low quality, bad anatomy, deformed hands, extra fingers, watermark, jpeg artifact, anime, illustration, cartoon, cel shading, plastic skin, oversaturated colors, blurry, out of focus",
+    "workflow": "moss.json",
+    "seed_policy": "draw_seed",
+    "clip": "qwen3.5_9b_w4a8_gptq.safetensors",
+    "vae": "flux2-vae_small.safetensors"
+  }
+]

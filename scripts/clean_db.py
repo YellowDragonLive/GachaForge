@@ -46,8 +46,8 @@ KEEP_TABLES = {
     "pool_item_facets": "词条↔切片关联（可选字典）",
     "pool_absorption": "细池收编映射（可选字典）",
     "recipes": "配方（含自建）",
-    "gen_profiles": "参数预设：checkpoint / LoRA / 采样参数",
-    "profile_params": "预设的分 workflow 专有参数",
+    "gen_profiles": "参数预设投影（真相在 backend/presets/gen_profiles.json，启动从文件全量重建；保留作配方外键锚点）",
+    "profile_params": "预设专有参数投影（clip/vae 真相已在预设文件里平铺）",
     "import_batches": "字典导入批次",
     "alembic_version": "迁移版本",
 }

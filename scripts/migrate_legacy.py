@@ -111,7 +111,7 @@ def main() -> int:
                 draw_svc.upsert_recipe(db, r)
             except Exception:
                 pass
-        draw_svc.ensure_default_profile(db)
+        draw_svc.ensure_default_projection(db)
         print(f"[migrate] 完成：卡池 {len(pool_svc.list_pools(db))} 个，"
               f"配方 {len(draw_svc.list_recipes(db))} 个")
         return 0
