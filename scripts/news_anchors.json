@@ -1,0 +1,43 @@
+{
+  "_comment": "3 张电视台女主播立绘清单（huge breasts / 职业装 / See-through 灰底胸像）。结构同 talk_chars.json，走 gen_talk_chars.py --manifest。无肤色词；seed 固定便于复现。",
+  "base": {
+    "positive": "solo, 1girl, upper body, straight-on, looking at viewer, standing, arms at sides",
+    "negative": "bad quality, worst quality, 3d, jpeg artifacts, white background, monochrome, lineart, sketch, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, collar covering chin, heavy shadow, depth of field, motion blur, extreme angle, multiple views, nude, nipples",
+    "style": "anime coloring, cel shading, clean lineart, neutral expression, closed mouth",
+    "background": "simple background, grey background",
+    "width": 1024,
+    "height": 1024,
+    "steps": 22,
+    "cfg": 6.0,
+    "sampler": "euler_ancestral",
+    "scheduler": "normal",
+    "checkpoint": "waiSimpleIllustrious_v10.safetensors",
+    "workflow": "sdxl_minimal.json"
+  },
+  "characters": [
+    {
+      "id": 1,
+      "name": "黑长直主播",
+      "slug": "anchor_black",
+      "track": "电视台女主播",
+      "tags": "news anchor, long black hair, straight hair, blue eyes, huge breasts, tight white blouse, black blazer, necktie",
+      "seed": 320001
+    },
+    {
+      "id": 2,
+      "name": "金发主播",
+      "slug": "anchor_blonde",
+      "track": "电视台女主播",
+      "tags": "news anchor, blonde hair, long hair, green eyes, huge breasts, white collared shirt, navy blue blazer, ribbon tie",
+      "seed": 310002
+    },
+    {
+      "id": 3,
+      "name": "棕发主播",
+      "slug": "anchor_brown",
+      "track": "电视台女主播",
+      "tags": "news anchor, brown hair, wavy hair, purple eyes, huge breasts, white collared shirt, charcoal grey blazer, pearl necklace",
+      "seed": 310003
+    }
+  ]
+}

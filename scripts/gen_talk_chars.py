@@ -13,6 +13,7 @@
   python scripts/gen_talk_chars.py --only 1 5 15       # 只出指定 id
   python scripts/gen_talk_chars.py --force             # 覆盖已有图
   python scripts/gen_talk_chars.py --out DIR --seed-base 200000
+  python scripts/gen_talk_chars.py --manifest scripts/news_anchors.json --out DIR
 """
 from __future__ import annotations
 
@@ -48,8 +49,8 @@ def final_prompts(base: dict, ch: dict) -> tuple[str, str]:
     return ", ".join(p for p in parts if p), base["negative"]
 
 
-def load_manifest() -> dict:
-    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+def load_manifest(path: Path | None = None) -> dict:
+    return json.loads((path or MANIFEST).read_text(encoding="utf-8"))
 
 
 def build_client(base: dict):
@@ -75,12 +76,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", type=int, nargs="*", help="只出指定 id（空格分隔）")
     ap.add_argument("--force", action="store_true", help="覆盖已存在的图")
     ap.add_argument("--out", type=str, default="", help="输出目录（默认 data/outputs/talk_chars_<日期>）")
+    ap.add_argument("--manifest", type=str, default="",
+                    help="角色清单 JSON（默认 scripts/talk_chars.json；结构同它即可复用全部出图逻辑）")
     ap.add_argument("--seed-base", type=int, default=None,
                     help="seed 基数（第 i 个角色 = base+i）；不传则优先用清单里每个角色的固定 seed，保证复跑可复现")
     ap.add_argument("--timeout", type=int, default=300, help="单张出图超时秒数")
     args = ap.parse_args(argv)
 
-    data = load_manifest()
+    manifest_path = Path(args.manifest) if args.manifest else MANIFEST
+    data = load_manifest(manifest_path)
     base = data["base"]
     chars = data["characters"]
     if args.only:
