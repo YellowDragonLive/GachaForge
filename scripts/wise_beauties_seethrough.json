@@ -1,0 +1,56 @@
+{
+  "_comment": "黑发智慧型美女 × 5 画师，供 seethrough_ready_api.json workflow 使用。画师 tag 置顶；每人一个克制识别特征（发饰/泪痣/眼镜），无奇怪 prompt。白底平涂 cowboy shot 适配 See-through 拆层。seed 固定。",
+  "workflow": "F:/浏览器下载/seethrough_ready_api.json",
+  "checkpoint": "waiIllustriousSDXL_v170.safetensors",
+  "base": {
+    "composition": "1girl, solo, cowboy shot, centered composition, facing viewer, straight-on, looking at viewer, symmetrical shoulders, arms at sides, open eyes, clear symmetrical mouth",
+    "style": "flat color, anime screenshot, anime coloring, crisp clean lineart",
+    "background": "simple plain white background, solid white background, generous headroom",
+    "negative": "bad quality, worst quality, 3d, jpeg artifacts, film grain, noise, vhs, depth of field, blurry, bokeh, backlit, rim lighting, glow, lens flare, complex background, gray background, gradient background, cropped head, close-up, profile, side view, looking away, hands on face, arms crossed, bangs covering eyes, tiny mouth, off-center mouth, tilted head, multiple girls, watermark, text",
+    "face_detail": "detailed anime eyes, sharp eyelashes, clear white sclera, glossy iris highlights, centered symmetrical horizontal mouth, clean small nose, crisp clean lineart, flat color, anime screenshot",
+    "width": 1024,
+    "height": 1024
+  },
+  "characters": [
+    {
+      "id": 1,
+      "name": "path to nowhere · 黑发知性学姐",
+      "slug": "ptn_wise_black",
+      "artist_style": "path to nowhere",
+      "tags": "long black hair, straight hair, amber eyes, slight smile, small red hair clip on side of hair, thin gold necklace, cream knit sweater, dark pleated skirt",
+      "seed": 420001
+    },
+    {
+      "id": 2,
+      "name": "na tarapisu153 · 黑发冷静才女",
+      "slug": "t153_wise_black",
+      "artist_style": "na tarapisu153",
+      "tags": "long black hair, straight hair, blue eyes, calm expression, mole under right eye, small black hairpin, white shirt, dark cardigan",
+      "seed": 420002
+    },
+    {
+      "id": 3,
+      "name": "iumu · 黑发温柔学者",
+      "slug": "iumu_wise_black",
+      "artist_style": "iumu",
+      "tags": "long black hair, straight hair, green eyes, gentle smile, thin round glasses, small pearl earrings, light blue blouse, beige vest",
+      "seed": 420003
+    },
+    {
+      "id": 4,
+      "name": "quasarcake · 黑发优雅研究员",
+      "slug": "qc_wise_black",
+      "artist_style": "quasarcake",
+      "tags": "long black hair, slight wave, violet eyes, refined expression, single small hair flower accessory, thin silver pendant, dark blazer, white inner shirt",
+      "seed": 420004
+    },
+    {
+      "id": 5,
+      "name": "xiaoluo xl · 黑发干练精英",
+      "slug": "xl_wise_black",
+      "artist_style": "xiaoluo xl",
+      "tags": "long black hair, straight hair, dark eyes, confident calm look, small silver hair barrette, minimal stud earrings, black turtleneck, grey blazer",
+      "seed": 420005
+    }
+  ]
+}
