@@ -1,0 +1,59 @@
+{
+  "_comment": "黑发智慧型美女 × 5 画师 v2。完整复用 news_anchors_artists.json 的 base（v30 厚涂 + 灰底 + dpmpp_2m/karras + 质量/胸口干净 negative），仅替换角色 tags 为黑发智慧型 + 一个发饰/面部小细节。negative 禁 jewelry/pearl necklace/brooch，故小细节只用发夹/泪痣/眼镜/发花，不塞首饰。",
+  "base": {
+    "positive": "masterpiece, best quality, amazing quality, solo, 1girl, cowboy shot, straight-on, looking at viewer, standing, arms at sides",
+    "negative": "bad quality, worst quality, worst detail, sketch, censor, 3d, jpeg artifacts, white background, monochrome, lineart, chair, desk, holding object, hands on face, crossed arms, hair covering eyes, hair over neck, collar covering chin, heavy shadow, depth of field, motion blur, extreme angle, multiple views, nude, nipples, badge, name tag, logo, text, letters, watermark, necktie, ribbon tie, pearl necklace, jewelry, brooch, emblem, insignia, patch, sleeve badge, anchor symbol, epaulette, tie, striped tie",
+    "style": "anime coloring, neutral expression, closed mouth",
+    "background": "simple background, grey background",
+    "width": 1024,
+    "height": 1024,
+    "steps": 25,
+    "cfg": 6.0,
+    "sampler": "dpmpp_2m",
+    "scheduler": "karras",
+    "checkpoint": "waiMatureIllustrious_v30.safetensors",
+    "workflow": "sdxl_minimal.json"
+  },
+  "characters": [
+    {
+      "id": 1,
+      "name": "path to nowhere · 黑发知性学姐",
+      "slug": "ptn_wise_v2",
+      "tags": "path to nowhere, long black hair, straight hair, blue eyes, small red hair clip, cream knit sweater, dark pleated skirt",
+      "seed": 430001,
+      "track": "黑发智慧型"
+    },
+    {
+      "id": 2,
+      "name": "na tarapisu153 · 黑发冷静才女",
+      "slug": "t153_wise_v2",
+      "tags": "na tarapisu153, long black hair, straight hair, blue eyes, mole under eye, small black hairpin, white shirt, dark cardigan",
+      "seed": 430002,
+      "track": "黑发智慧型"
+    },
+    {
+      "id": 3,
+      "name": "iumu · 黑发温柔学者",
+      "slug": "iumu_wise_v2",
+      "tags": "iumu, long black hair, straight hair, green eyes, thin round glasses, light blue blouse, beige vest",
+      "seed": 430003,
+      "track": "黑发智慧型"
+    },
+    {
+      "id": 4,
+      "name": "quasarcake · 黑发优雅研究员",
+      "slug": "qc_wise_v2",
+      "tags": "quasarcake, long black hair, slight wave, violet eyes, small purple hair flower, dark blazer, white inner shirt",
+      "seed": 430004,
+      "track": "黑发智慧型"
+    },
+    {
+      "id": 5,
+      "name": "xiaoluo xl · 黑发干练精英",
+      "slug": "xl_wise_v2",
+      "tags": "xiaoluo xl, long black hair, straight hair, dark brown eyes, small silver hair barrette, black turtleneck, grey blazer",
+      "seed": 430005,
+      "track": "黑发智慧型"
+    }
+  ]
+}
