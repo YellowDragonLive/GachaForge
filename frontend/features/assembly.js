@@ -1,12 +1,15 @@
 import { $ } from '../core/ui.js';
 import { api, friendlyError } from '../api.js';
 import { cut, esc } from '../detail.js';
-import { ASM_KEY, persistFacets } from '../state.js';
+import { ASM_KEY, persistFacets, persistForm } from '../state.js';
 import { state } from '../store.js';
 import { DOLL_PARTS, PERSON_SLOTS, SCENE_SLOTS, assemblyIsEmpty, countTagsFor, dollFigureHtml, facetChipsHtml, makePerson, makeScene, matchQuery, personTitle, poolChipsHtml, poolSearchText, portraitKeys, queryWords, rankPools, sceneStageHtml } from '../widgets.js';
 import { refresh } from '../core/router.js';
 import { setQfCount } from './quickfilter.js';
 import { vocabSuggestHtml } from './vocab.js';
+import { DEFAULT_CAMERA } from '../stage3d/lexicon_space.js';
+import { buildStage3dPanelHtml } from '../stage3d/stage_panel.js';
+import { setStage3DCameraPreset } from '../stage3d/stage_runtime.js';
 
 // 装配面板：场景 / 人物。
 // 人数是「人物卡的张数」，不是开关：删卡就少一个人，0 张就是纯场景图。
@@ -28,6 +31,9 @@ export function asmSummaryText() {
 }
 
 export function assemblyPanelHtml() {
+  if (state.form && state.form.stage3dMode !== false) {
+    return buildStage3dPanelHtml({ asmPickerHtml, asmGroupInputHtml });
+  }
   const a = state.assembly;
   const tab = a.tab === 'scene' ? 'scene' : 'people';
   return `<div class="asm">
@@ -36,6 +42,8 @@ export function assemblyPanelHtml() {
         data-act="asm-tab" data-v="scene">场景</button>
       <button type="button" class="asm-tab${tab === 'people' ? ' on' : ''}"
         data-act="asm-tab" data-v="people">人物 · ${a.people.length}</button>
+      <button type="button" class="asm-tab"
+        data-act="s3d-toggle" title="切回 3D 轨道相机与骨骼整备舞台">🧊 3D 舞台</button>
     </div>
     <div class="asm-body">${tab === 'scene' ? asmSceneHtml() : asmPeopleHtml()}</div>
   </div>`;
@@ -540,11 +548,15 @@ export async function asmLoadEntries() {
 export async function asmSetMode(mode) {
   const cfg = asmCurrentCfg();
   if (!cfg) return;
+  const pk = state.assembly.picking;
   cfg.mode = mode;
   if (mode !== 'locked') {
     cfg.pick = '';
     cfg.free = '';
     cfg.tags = '';
+    if (pk && pk.scope === 'scene' && pk.key === 'composition') {
+      state.assembly.stageCam = { ...DEFAULT_CAMERA };
+    }
   }
   state.assembly.picking = null;
   await refresh('draw');
@@ -561,6 +573,9 @@ export async function asmPick(label, tags, free = false) {
   cfg.free = free ? String(label || '').trim() : '';
   cfg.pick = free ? '' : String(label || '');
   cfg.tags = free ? cfg.free : String(tags || '');
+  if (pk && pk.scope === 'scene' && pk.key === 'composition') {
+    state.assembly.stageCam = null;
+  }
   if (pk && pk.scope === 'person' && pk.key === 'role') {
     const p = state.assembly.people.find((x) => x.uid === pk.uid);
     // 判断性别要看英文 tags：label 是中文（「艾比蓋兒·威廉斯 (旅行服)」），拿它匹配 1girl 永远匹配不到。
@@ -601,6 +616,9 @@ export function applySlotLockToAssembly({ scope, key, personIdx = 0, pickName, t
     target.pick = '';
     target.free = '';
     target.tags = '';
+    if (scope === 'scene' && key === 'composition') {
+      a.stageCam = { ...DEFAULT_CAMERA };
+    }
     saveAssembly();
     return { ok: true, locked: false, label: cleanPick || cleanTags };
   }
@@ -608,6 +626,9 @@ export function applySlotLockToAssembly({ scope, key, personIdx = 0, pickName, t
   target.free = free ? cleanTags : '';
   target.pick = free ? '' : cleanPick;
   target.tags = cleanTags;
+  if (scope === 'scene' && key === 'composition') {
+    a.stageCam = null;
+  }
   if (person && key === 'role') {
     const hay = `${cleanTags} ${cleanPick}`.toLowerCase();
     const girls = (hay.match(/\b\d*girls?\b|\bfemale\b/g) || []).length;
@@ -645,6 +666,9 @@ export function adoptDrawToAssembly(richItems) {
     target.free = it.free ? it.tags : '';
     target.pick = it.free ? '' : (it.pickName || it.tags);
     target.tags = it.tags;
+    if (it.scope === 'scene' && it.asmKey === 'composition') {
+      a.stageCam = null;
+    }
     if (person && it.asmKey === 'role') {
       const hay = `${it.tags || ''} ${it.pickName || ''}`.toLowerCase();
       const girls = (hay.match(/\b\d*girls?\b|\bfemale\b/g) || []).length;
@@ -665,6 +689,7 @@ export function saveAssembly() {
     // 意群的 extra 已在 scene / people 对象里，无需单独存全局 extra
     sessionStorage.setItem(ASM_KEY, JSON.stringify({
       people: a.people, scene: a.scene, nextUid: a.nextUid, tab: a.tab,
+      stageFocusUid: a.stageFocusUid, stageCam: a.stageCam,
     }));
   } catch (_) { /* 配额满或隐私模式：装配只是丢一次配置，不影响抽卡 */ }
 }
@@ -682,6 +707,8 @@ export function restoreAssembly() {
     state.assembly.nextUid = Number(saved.nextUid)
       || (people.reduce((m, p) => Math.max(m, Number(p.uid) || 0), 0) + 1);
     state.assembly.tab = saved.tab === 'scene' ? 'scene' : 'people';
+    if (saved.stageFocusUid) state.assembly.stageFocusUid = Number(saved.stageFocusUid);
+    if (saved.stageCam && typeof saved.stageCam === 'object') state.assembly.stageCam = saved.stageCam;
     // 老会话的全局 extra 迁移到场景意群，避免升级后自定义词凭空消失
     const legacy = String(saved.extra || '').trim();
     if (legacy && !state.assembly.scene.extra) state.assembly.scene.extra = legacy;
@@ -785,5 +812,48 @@ export const actions = {
   },
   'asm-free': async (btn) => {
     await asmPick(btn.dataset.v, btn.dataset.v, true);
+  },
+  's3d-toggle': async () => {
+    state.form.stage3dMode = state.form.stage3dMode === false;
+    persistForm(state);
+    await refresh('draw');
+  },
+  's3d-wide': async () => {
+    state.form.stage3dWide = !state.form.stage3dWide;
+    persistForm(state);
+    await refresh('draw');
+  },
+  's3d-focus-p': async (btn) => {
+    state.assembly.stageFocusUid = Number(btn.dataset.uid) || 0;
+    await refresh('draw');
+  },
+  's3d-cam': async (btn) => {
+    const p = btn.dataset.preset || '';
+    if (p === 'unlock') {
+      const comp = state.assembly.scene.composition;
+      if (comp) {
+        comp.mode = 'off';
+        comp.pick = '';
+        comp.free = '';
+        comp.tags = '';
+      }
+      state.assembly.stageCam = { ...DEFAULT_CAMERA };
+      saveAssembly();
+      await refresh('draw');
+      return;
+    }
+    const presetMap = {
+      front: { yawDeg: 0, pitchDeg: 6 },
+      q34: { yawDeg: 36, pitchDeg: 8 },
+      back: { yawDeg: 138, pitchDeg: 8 },
+      above: { pitchDeg: 30 },
+      below: { pitchDeg: -24 },
+      closeup: { dist: 21 },
+      full: { dist: 56 },
+      fov: 'fov-cycle',
+      dutch: 'dutch-toggle',
+      reset: 'reset',
+    };
+    if (presetMap[p]) setStage3DCameraPreset(presetMap[p]);
   },
 };

@@ -12,6 +12,7 @@ import { esc } from '../detail.js';
 import { state } from '../store.js';
 import { $, view, fail } from './ui.js';
 import { getMountedApp, unmountVue } from '../vue/host.js';
+import { detachStage3DBeforeSwap } from '../stage3d/stage_runtime.js';
 
 export const VIEWS = ['draw', 'pools', 'recipes', 'jobs', 'gallery', 'settings'];
 
@@ -26,6 +27,7 @@ export function registerView(name, render) {
 export async function refresh(name, ...args) {
   const render = renderers.get(name);
   if (!render) return;
+  if (name !== 'draw') detachStage3DBeforeSwap();
   // Vue 实例的卸载放在渲染**之后**：原生视图要 await 接口（设置页拉模型列表可能几秒），
   // 先卸载会把上一屏直接清空，用户就看到一片白。等新视图把 #view 换掉再收尾，
   // 老内容就能一直显示到新内容就绪为止。渲染期间若又挂了新的 Vue 视图，就跳过（不是同一个实例）。

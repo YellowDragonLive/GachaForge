@@ -30,6 +30,11 @@ const widgetSrc = readFileSync(new URL('../frontend/widgets.js', import.meta.url
 const W = await import(
   'data:text/javascript;base64,' + Buffer.from(widgetSrc).toString('base64'));
 
+// stage3d/lexicon_space.js 零 import 纯函数，直接验证双向「空间 ↔ 词汇」编译与冲突检测
+const lexSrc = readFileSync(new URL('../frontend/stage3d/lexicon_space.js', import.meta.url), 'utf8');
+const LS = await import(
+  'data:text/javascript;base64,' + Buffer.from(lexSrc).toString('base64'));
+
 let passed = 0;
 const cases = [
   ['基础转义与截断', () => {
@@ -1142,6 +1147,124 @@ const cases = [
       '概念悬浮封面必须挂 body + fixed 定位，防止被卡片 overflow 裁切');
     assert.match(css, /\.pico\s*\{\s*width:\s*13px;\s*height:\s*13px/,
       '池图标 SVG 必须显式指定 13px 尺寸');
+  }],
+
+  ['3D 双向空间编译 L1：转镜头实时原位替换构图词 + 词汇逆向驱动相机与冲突预警', () => {
+    // 1. 空间 → 词汇：转到越肩回眸 + 俯拍 + 七分身 + 荷兰角
+    const c1 = LS.cameraToCompositionTags({ yawDeg: 138, pitchDeg: 28, dist: 41, fov: 30, rollDeg: 14 });
+    assert.ok(c1.tags.includes('from behind') && c1.tags.includes('looking back'), '背侧角应解算为越肩回眸');
+    assert.ok(c1.tags.includes('from above') && c1.tags.includes('high angle'), '正俯仰角应解算为俯拍');
+    assert.ok(c1.tags.includes('cowboy shot'), '视距 41 应解算为七分身');
+    assert.ok(c1.tags.includes('dutch angle'), '滚转角 >=8° 应注入荷兰角');
+
+    // 2. 同维原位重写（我转了，词汇对应变，同时保留非机位特效词）
+    const prev = 'front view, from below, full body, cinematic lighting, chiaroscuro';
+    const nextCam = LS.cameraToCompositionTags({ yawDeg: 36, pitchDeg: 0, dist: 28, fov: 18, rollDeg: 0 });
+    const rewritten = LS.rewriteTagsWithCamera(prev, nextCam);
+    assert.ok(rewritten.includes('three-quarter view'), '旧 front view 应替换为 three-quarter view');
+    assert.ok(rewritten.includes('upper body'), '旧 full body 应替换为 upper body');
+    assert.ok(rewritten.includes('telephoto lens'), '小 FOV 应输出长焦词');
+    assert.ok(!rewritten.includes('from below') && !rewritten.includes('full body'), '旧仰拍与全身词必须干净剥离');
+    assert.ok(rewritten.includes('cinematic lighting') && rewritten.includes('chiaroscuro'), '非机位构图特效词必须无损保留');
+
+    // 3. 词汇 → 空间逆向飞控 + 预设/槽位冲突预警雷达
+    const p1 = W.makePerson(1, 'female');
+    const p2 = W.makePerson(2, 'male');
+    const scene = W.makeScene();
+    scene.composition = { kind: '构图', mode: 'locked', pick: '仰拍全身', tags: 'from below, full body, 18mm' };
+    const spec = LS.compileWorkspaceToStageSpec(
+      { scene, people: [p1, p2] },
+      { profilePositive: 'solo, upper body, masterpiece' },
+    );
+    assert.ok(spec.camera.pitchDeg < -15, '选了 from below 时相机目标必须逆向飞至负俯仰仰拍角');
+    assert.ok(spec.camera.dist >= 50, '选了 full body 时视距应自动拉远至全身景别');
+    assert.ok(spec.camera.fov >= 46, '选了 18mm 时 FOV 应切换为广角透视');
+    assert.equal(spec.actors.length, 2, '2 张人物卡应在舞台生成 2 个防碰撞错位角色');
+    assert.notEqual(spec.actors[0].position.x, spec.actors[1].position.x, '多人站位不可重叠在原点');
+    const codes = spec.conflicts.map((x) => x.code);
+    assert.ok(codes.includes('framing_clash'), '预设 upper body 与槽位 full body 必须触发景别冲突预警');
+    assert.ok(codes.includes('count_clash'), '预设 solo 与舞台 2 人必须触发人数冲突预警');
+  }],
+
+  ['3D 双向空间编译 L2：母姿态骨骼 + 动态眼神追焦 + 全息发色裙摆与四灯色温', () => {
+    const p = W.makePerson(1, 'female');
+    p.slots.hair = { kind: '发型', mode: 'locked', pick: '银白双马尾', tags: 'silver hair, twintails' };
+    p.slots.outfit = { kind: '服装', mode: 'locked', pick: '绯红晚礼服', tags: 'crimson evening gown, dress' };
+    p.slots.gear = { kind: '物品', mode: 'locked', pick: '眼镜与羽翼', tags: 'glasses, angel wings' };
+    p.slots.action = { kind: '动作', mode: 'locked', pick: '坐姿', tags: 'sitting, crossed legs' };
+    const scene = W.makeScene();
+    scene.background = { kind: '背景', mode: 'locked', pick: '夕阳教室', tags: 'sunset, classroom' };
+
+    const spec = LS.compileWorkspaceToStageSpec({ scene, people: [p] });
+    const ac = spec.actors[0];
+    assert.equal(ac.pose.key, 'sitting', 'sitting 词条必须驱动骨骼切换为屈膝坐姿并降低重心');
+    assert.equal(ac.pose.showSeat, true, '坐姿应激活半透明全息支撑墩');
+    assert.equal(ac.features.hairStyle, 'twintails', 'twintails 必须激活双马尾几何层');
+    assert.equal(ac.features.hairHex, '#f1f5f9', 'silver hair 必须映射为银白色相');
+    assert.equal(ac.features.outfitShape, 'gown_skirt', 'gown/dress 必须激活全息百褶伞裙线框');
+    assert.equal(ac.features.props.glasses, true, 'glasses 必须激活全息镜框');
+    assert.equal(ac.features.props.wings, true, 'wings 必须激活背部双翼线框');
+    assert.equal(spec.lightMood.key, 'sunset_warm', 'sunset 背景必须将四灯色温切换为琥珀夕阳暖光');
+
+    // 解剖学三段眼神追焦防拧脖校验
+    const gFront = LS.solveHeadGazeAngles(30, 10, 0);
+    assert.equal(gFront.mode, 'direct_gaze');
+    assert.ok(gFront.head[1] > 0 && gFront.showCone, '正前偏航应柔和转头追焦并点亮视线锥');
+    const gBack = LS.solveHeadGazeAngles(175, 0, 0, { preferLookBack: false });
+    assert.equal(gBack.mode, 'back_silhouette', '纯大角度背影不强扭猫头鹰脖子');
+
+    // 双轨停靠与 45° 折线引线 DOM/CSS 接线断言
+    const app = frontendSrc();
+    const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
+    for (const act of ['s3d-toggle', 's3d-wide', 's3d-focus-p', 's3d-cam']) {
+      assert.ok(app.includes(`data-act="${act}"`), `缺少 3D 舞台交互动作：${act}`);
+    }
+    assert.match(app, /class="s3d-canopy"/, '必须包含顶栏环境三件套天幕');
+    assert.match(app, /class="s3d-leaders-svg"/, '必须包含动态 45° 折线引线 SVG 层');
+    assert.match(app, /detachStage3DBeforeSwap\(\)/, '重绘前必须无损摘下常驻 WebGL 节点防上下文销毁');
+    assert.match(css, /\.s3d-workbench\s*\{[^}]*grid-template-columns:/, '必须定义左轨-视口-右轨三列净空布局');
+  }],
+
+  ['3D 审查回归契约：负角拖拽不镜像翻转、collared shirt 不染红、normYaw 防死循环', () => {
+    // 1. 向左负角度 (-45°) 拖拽后锁定 _tagSig，再次编译不得被 three-quarter view 正向默认值 (+38°) 翻转，也不得被预设前缀劫持平视归零角
+    const draggedCam = { yawDeg: -45, pitchDeg: 0, dist: 37.5, fov: 30, rollDeg: 0 };
+    const camOut = LS.cameraToCompositionTags(draggedCam);
+    const mergedSig = LS.rewriteTagsWithCamera('', camOut);
+    const scene = W.makeScene();
+    scene.composition = { kind: '构图', mode: 'locked', free: mergedSig, pick: '', tags: mergedSig };
+    const p1 = W.makePerson(1, 'female');
+    const keptSpec = LS.compileWorkspaceToStageSpec(
+      { scene, people: [p1], stageCam: { ...draggedCam, _tagSig: mergedSig } },
+      { profilePositive: 'from above, wide-angle, upper body' },
+    );
+    assert.equal(keptSpec.camera.yawDeg, -45, '手动向左拖拽负角不得被反向编译镜像翻转为正角');
+    assert.equal(keptSpec.camera.pitchDeg, 0, '手动回正平视角不得被预设前缀 from above 劫持');
+    assert.equal(keptSpec.camera.dist, 37.5, '手动连续视距不得跳变回分档中心');
+    assert.ok(keptSpec.conflicts.some((c) => c.code === 'framing_clash'), '手动推拉至 cowboy 仍须正常触发与预设 upper 的冲突预警');
+
+    // 当用户在词池另选了新的构图词（_tagSig 失效）时，必须顺从新词逆向飞控
+    scene.composition = { kind: '构图', mode: 'locked', pick: '仰拍特写', tags: 'from below, close-up' };
+    const overSpec = LS.compileWorkspaceToStageSpec(
+      { scene, people: [p1], stageCam: null },
+      { profilePositive: '' },
+    );
+    assert.ok(overSpec.camera.pitchDeg < -15 && overSpec.camera.dist <= 23.5, '从词池/锁回切换构图后应立即按新词逆向飞控');
+
+    // 2. 词边界防误染红（collared shirt / layered hair 不得命中 red）
+    const pShirt = W.makePerson(1, 'female');
+    pShirt.slots.hair = { kind: '发型', mode: 'locked', pick: '层次发', tags: 'layered hair' };
+    pShirt.slots.outfit = { kind: '服装', mode: 'locked', pick: '领口衬衫', tags: 'collared shirt, checkered skirt' };
+    const feat = LS.resolveActorFeatures(pShirt);
+    assert.notEqual(feat.hairHex, '#ef4444', 'layered hair 不得因含 red 子串被误染为红色');
+    assert.notEqual(feat.clothHex, '#ef4444', 'collared shirt / checkered skirt 不得因含 red 子串被误染为红色');
+
+    // 3. 极端数值安全与 2boys 性别恢复
+    assert.equal(LS.normYaw(Infinity), 0, 'Infinity 输入不得卡死主线程');
+    assert.equal(LS.normYaw(-540), 180, '大角度取模归一化正确');
+    const twoBoysAsm = LS.drawDetailToStageAssembly([{ slot: 'count_tags', tags: ['2boys'] }]);
+    assert.equal(twoBoysAsm.people.length, 2);
+    assert.equal(twoBoysAsm.people[0].gender, 'male');
+    assert.equal(twoBoysAsm.people[1].gender, 'male');
   }],
 ];
 

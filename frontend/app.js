@@ -31,6 +31,7 @@ import { actions as galleryActions } from './views/gallery.js';
 import { actions as settingsActions } from './views/settings.js';
 import { updateStatus, onRoute, registerView } from './core/router.js';
 import { addFilter, conceptDetailHtml } from './widgets.js';
+import { previewDrawOnStage3D } from './stage3d/stage_runtime.js';
 
 async function refreshBase() {
   const [recipes, profiles, pools, batches, config, comfy, jobs] = await Promise.all([
@@ -232,6 +233,25 @@ function startStream() {
   });
 }
 
+function onCardStagePreviewOver(e) {
+  if (state.view !== 'draw' || state.form.stage3dMode === false) return;
+  const card = e.target && e.target.closest ? e.target.closest('.draw-main [data-card]') : null;
+  if (!card) return;
+  if (e.relatedTarget && card.contains(e.relatedTarget)) return;
+  const did = Number(card.dataset.card);
+  const d = state.draws.find((x) => x.id === did);
+  if (d) previewDrawOnStage3D(d, state);
+}
+
+function onCardStagePreviewOut(e) {
+  if (state.view !== 'draw' || state.form.stage3dMode === false) return;
+  const fromCard = e.target && e.target.closest ? e.target.closest('.draw-main [data-card]') : null;
+  if (!fromCard) return;
+  const rel = e.relatedTarget;
+  if (rel && fromCard.contains(rel)) return;
+  previewDrawOnStage3D(null, state);
+}
+
 async function boot() {
   view.addEventListener('click', onClick);
   view.addEventListener('change', onChange);
@@ -253,8 +273,11 @@ async function boot() {
   view.addEventListener('mouseout', onThumbOut);
   view.addEventListener('focusin', onThumbOver);
   view.addEventListener('focusout', onThumbOut);
+  view.addEventListener('mouseover', onCardStagePreviewOver);
+  view.addEventListener('mouseout', onCardStagePreviewOut);
   // 列表一滚，fixed 浮层就与行错位了：直接收起，等下一次悬停
   window.addEventListener('scroll', hideThumbPop, true);
+  window.addEventListener('scroll', () => previewDrawOnStage3D(null, state), true);
   initSuggest();
   document.querySelectorAll('#nav button').forEach((b) =>
     b.addEventListener('click', () => { location.hash = '#' + b.dataset.view; }));

@@ -842,3 +842,235 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 @media (max-width: 960px) {
   .lens-tabs, .wardrobe-grid, .wardrobe-stage.has-ref { grid-template-columns: 1fr; }
 }
+
+
+/* ================ 3D 双向空间摄影棚（顶栏天幕 + 双轨停靠 + 45° 折线引线） ================ */
+.draw-shell[data-stage3d="on"] { grid-template-columns: 468px minmax(0, 1fr); }
+.draw-shell[data-stage3d="wide"] { grid-template-columns: 588px minmax(0, 1fr); }
+
+.s3d-panel { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; }
+.s3d-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.s3d-cast-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.s3d-view-ops { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+
+.s3d-ptab { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px;
+  border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2);
+  font-size: 11px; color: var(--muted); transition: all .15s; }
+.s3d-ptab b { font: 700 10px/1 ui-monospace, Consolas, monospace; color: var(--text); }
+.s3d-ptab.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+.s3d-ptab.on b { color: var(--primary); }
+
+.s3d-icon-btn { padding: 3px 7px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface); font-size: 11px; color: var(--muted); line-height: 1.3; transition: all .15s; }
+.s3d-icon-btn:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.s3d-icon-btn.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.s3d-icon-btn.danger:hover { border-color: var(--err); color: var(--err); background: #fff1f1; }
+.s3d-gender { margin-left: 2px; }
+
+/* L1 空间冲突预警横幅 */
+.s3d-conflicts { display: flex; flex-direction: column; gap: 4px; }
+.s3d-conflict-item { display: flex; flex-direction: column; gap: 1px; padding: 6px 9px;
+  border-radius: 7px; border: 1px solid #f59e0b; background: #fffbeb; color: #92400e; font-size: 11px; }
+.s3d-conflict-item b { font-size: 11.5px; color: #b45309; }
+
+/* 顶栏环境三件套天幕（画风 · 画师 · 背景） */
+.s3d-canopy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.s3d-canopy-card, .s3d-rail-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); text-align: left; min-width: 0; position: relative;
+  transition: border-color .15s, background .15s, opacity .15s, box-shadow .15s;
+}
+.s3d-canopy-card:hover, .s3d-rail-card:hover { border-color: #9bb0eb; background: #f8faff; }
+.s3d-canopy-card.m-off, .s3d-rail-card.m-off {
+  opacity: .68; background: var(--surface-2); border-style: dashed;
+}
+.s3d-canopy-card.m-off:hover, .s3d-rail-card.m-off:hover { opacity: 1; }
+.s3d-canopy-card.m-random, .s3d-rail-card.m-random {
+  border-color: #bae6fd; background: #f0f9ff;
+}
+.s3d-canopy-card.m-locked, .s3d-rail-card.m-locked {
+  border-color: var(--primary); background: var(--primary-soft);
+}
+.s3d-canopy-card.is-free.m-locked, .s3d-rail-card.is-free.m-locked {
+  border-style: dashed; border-width: 1.5px;
+}
+.s3d-canopy-card.is-open, .s3d-rail-card.is-open {
+  border-color: var(--primary); box-shadow: 0 0 0 2px rgba(54, 87, 200, .2); opacity: 1;
+}
+
+.s3d-card-head { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; }
+.s3d-card-k { font-size: 11px; color: var(--muted); font-weight: 500; white-space: nowrap; }
+.s3d-mini-tag { margin-left: auto; font-style: normal; font-size: 9.5px; padding: 0 4px;
+  border-radius: 3px; background: #e2f5ec; color: var(--ok); line-height: 1.4; }
+.s3d-card-v { font-size: 11.5px; font-weight: 600; color: var(--text); width: 100%;
+  line-height: 1.32; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; word-break: break-word; }
+.s3d-canopy-card.m-off .s3d-card-v, .s3d-rail-card.m-off .s3d-card-v {
+  font-weight: 400; color: var(--muted);
+}
+.s3d-card-sub { font-size: 10px; color: #0284c7; width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+
+.s3d-canopy-card .stat-dot, .s3d-rail-card .stat-dot, .s3d-comp-trigger .stat-dot {
+  width: 6px; height: 6px; border-radius: 50%; flex: none; background: #cbd5e1;
+}
+.m-random > .s3d-card-head .stat-dot, .s3d-comp-trigger.m-random .stat-dot { background: #0ea5e9; }
+.m-locked > .s3d-card-head .stat-dot, .s3d-comp-trigger.m-locked .stat-dot { background: var(--primary); }
+
+/* 核心三栏工作台：左轨 | 净空 3D 视口 | 右轨 + 45° 折线引线覆盖层 */
+.s3d-workbench {
+  position: relative;
+  display: grid;
+  grid-template-columns: 112px minmax(186px, 1fr) 112px;
+  gap: 8px;
+  align-items: stretch;
+  min-height: 256px;
+}
+.draw-shell[data-stage3d="wide"] .s3d-workbench {
+  grid-template-columns: 132px minmax(260px, 1fr) 132px;
+  min-height: 318px;
+}
+.s3d-workbench.is-empty-cast {
+  grid-template-columns: 1fr;
+  min-height: 210px;
+}
+.s3d-rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 2;
+}
+.s3d-rail-card { flex: 1; justify-content: center; }
+
+.s3d-center-col {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #26334d;
+  background: #111722;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, .45);
+  min-height: 254px;
+}
+.draw-shell[data-stage3d="wide"] .s3d-center-col { min-height: 316px; }
+
+.s3d-viewport-host, .stage3d-island {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+.stage3d-canvas {
+  display: block; width: 100%; height: 100%; cursor: grab; touch-action: none;
+}
+.stage3d-canvas.is-grabbing { cursor: grabbing; }
+
+/* 3D 视口内景别取景裁切线框 */
+.stage3d-crop-box {
+  position: absolute; pointer-events: none;
+  border: 1px dashed rgba(56, 189, 248, .52);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .35);
+  transition: top .22s ease, height .22s ease, border-color .2s;
+}
+.stage3d-crop-box.is-clash {
+  border-color: #f59e0b; border-width: 1.5px;
+  background: rgba(245, 158, 11, .07);
+}
+.stage3d-crop-tag {
+  position: absolute; right: 5px; top: 3px;
+  font-size: 9.5px; padding: 1px 5px; border-radius: 3px;
+  background: rgba(15, 23, 42, .76); color: #7dd3fc;
+  letter-spacing: .02em; backdrop-filter: blur(4px);
+}
+.stage3d-crop-box.is-clash .stage3d-crop-tag { color: #fcd34d; }
+
+.stage3d-preview-badge {
+  position: absolute; left: 6px; top: 6px; z-index: 4; pointer-events: none;
+  padding: 2px 7px; border-radius: 5px; font-size: 10.5px; font-weight: 600;
+  background: rgba(14, 165, 233, .9); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+}
+
+.s3d-empty-overlay {
+  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 3;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px; border-radius: 8px; background: rgba(15, 23, 42, .82);
+  color: #e2e8f0; font-size: 11.5px; backdrop-filter: blur(6px);
+}
+.s3d-empty-overlay code { color: #7dd3fc; }
+.s3d-fallback {
+  display: grid; place-items: center; height: 100%; padding: 16px;
+  color: #94a3b8; font-size: 11.5px; text-align: center;
+}
+
+/* 45° 工业折线引线覆盖层（零鼠标阻挡） */
+.s3d-leaders-svg {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 3; overflow: visible;
+}
+.s3d-leader {
+  fill: none; stroke: #64748b; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round;
+  opacity: .55; transition: stroke .15s, opacity .15s;
+}
+.s3d-leader.m-locked { stroke: #38bdf8; stroke-width: 1.55; opacity: .92; }
+.s3d-leader.m-random { stroke: #0ea5e9; stroke-dasharray: 4 2.5; opacity: .75; }
+.s3d-leader.m-off { stroke: #94a3b8; stroke-dasharray: 2 3; opacity: .34; }
+.s3d-leader.is-occluded { stroke-dasharray: 2.5 3.5; opacity: .32; }
+.s3d-leader.is-active { stroke: #2563eb; stroke-width: 2; opacity: 1; }
+
+.s3d-joint-dot { fill: #94a3b8; stroke: #0f172a; stroke-width: 1; opacity: .6; }
+.s3d-joint-dot.m-locked { fill: #38bdf8; stroke: #e0f2fe; stroke-width: 1.3; opacity: 1; }
+.s3d-joint-dot.m-random { fill: #0284c7; stroke: #bae6fd; opacity: .88; }
+.s3d-joint-dot.is-occluded { opacity: .3; }
+
+/* 底栏双向机位构图舱 */
+.s3d-cam-bar {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 7px 9px; border-radius: 9px; border: 1px solid var(--line);
+  background: #f8fafc;
+}
+.s3d-cam-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.s3d-comp-trigger {
+  flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--surface); font-size: 11.5px; text-align: left;
+}
+.s3d-comp-trigger.m-locked { border-color: var(--primary); background: var(--primary-soft); }
+.s3d-comp-trigger.m-random { border-color: #bae6fd; background: #f0f9ff; }
+.s3d-comp-trigger.is-open { box-shadow: 0 0 0 2px rgba(54, 87, 200, .2); }
+.s3d-comp-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--text); font-weight: 600; }
+
+.s3d-cam-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-height: 20px; }
+.s3d-cam-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px;
+  border-radius: 5px; background: #0f172a; color: #e2e8f0; font-size: 10.5px;
+}
+.s3d-cam-chip code { color: #7dd3fc; font-family: ui-monospace, Consolas, monospace; font-size: 10px; }
+.s3d-pose-pill {
+  display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 5px;
+  background: #e0f2fe; color: #0369a1; font-size: 10.5px; font-weight: 500;
+}
+.s3d-pose-pill.is-light { background: #fef3c7; color: #b45309; }
+.s3d-cam-unpinned { font-size: 10.5px; color: var(--muted); }
+
+.s3d-cam-presets { display: flex; flex-wrap: wrap; gap: 3px; }
+.s3d-cam-presets button {
+  padding: 2px 6px; border-radius: 5px; border: 1px solid var(--line);
+  background: var(--surface); font-size: 10.5px; color: var(--muted); line-height: 1.4;
+}
+.s3d-cam-presets button:hover {
+  border-color: var(--primary); color: var(--primary); background: var(--primary-soft);
+}
+
+.s3d-extra-inputs { display: flex; flex-direction: column; gap: 4px; }
+
+@media (max-width: 1180px) {
+  .draw-shell[data-stage3d="on"], .draw-shell[data-stage3d="wide"] {
+    grid-template-columns: 1fr;
+  }
+  .draw-shell[data-stage3d="on"] .draw-side, .draw-shell[data-stage3d="wide"] .draw-side {
+    position: static; max-height: none; overflow: visible;
+  }
+}
+@media (max-width: 480px) {
+  .s3d-workbench { grid-template-columns: 94px minmax(140px, 1fr) 94px; }
+}

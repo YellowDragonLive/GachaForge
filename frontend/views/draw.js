@@ -20,6 +20,8 @@ import {
   SAMPLERS, SCHEDULERS, ckptPoolKey, modelExtraFields,
   profileDraft, tuningBody, tuningWorkflowHtml,
 } from '../features/generation.js';
+import { applyLiveCameraToWorkspace } from '../stage3d/stage_panel.js';
+import { detachStage3DBeforeSwap, mountAndSyncStage3D } from '../stage3d/stage_runtime.js';
 
 // 抽卡台视图：一套结构化抽卡底座 × 三种创作意图透镜（寻找灵感 / 探索画风 / 服装搭配）。
 // 切换透镜共享同一批 state.draws 与 state.assembly 锁定状态，零跳页、零丢卡。
@@ -60,7 +62,8 @@ export function drawForm() {
   const profileOpts = state.profiles.map((p) =>
     `<option value="${p.id}" ${sel(p.id, f.gen_profile_id)}>${esc(p.name)} · ${esc(p.checkpoint || '未设模型')}</option>`).join('');
 
-  return `<div class="draw-shell" data-lens="${lens}">
+  const s3dAttr = f.stage3dMode === false ? 'off' : (f.stage3dWide ? 'wide' : 'on');
+  return `<div class="draw-shell" data-lens="${lens}" data-stage3d="${s3dAttr}">
     <aside class="draw-side">
     <div class="panel">
       <div class="draw-cta-top">
@@ -538,6 +541,7 @@ export function restoreForm() {
     state.form.drawLens = 'inspire';
   }
   if (state.form.bgTail === undefined) state.form.bgTail = true;
+  if (state.form.stage3dMode === undefined) state.form.stage3dMode = true;
 }
 
 export function questState(d) {
@@ -745,7 +749,17 @@ export async function renderDraw() {
   const altEl = document.querySelector('details.asm-alternate');
   if (altEl) state.altOpen = !!altEl.open;
   saveAssembly();
+  detachStage3DBeforeSwap();
   view.innerHTML = drawForm();
+  if (state.form.stage3dMode !== false) {
+    mountAndSyncStage3D(state, {
+      onUserCameraChange: (cam, camTags, phase) => {
+        const res = applyLiveCameraToWorkspace(cam, camTags, phase, { saveAssembly, asmSummaryText });
+        if (res && res.extraCleaned) renderDraw();
+        return res;
+      },
+    });
+  }
   const nextSide = document.querySelector('.draw-side');
   if (nextSide && prevScroll > 0) nextSide.scrollTop = prevScroll;
   loadPortraits().catch(() => {});

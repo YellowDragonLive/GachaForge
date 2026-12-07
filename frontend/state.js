@@ -33,6 +33,7 @@ export function createState() {
       picking: null, entries: [], entriesTotal: 0, entriesLoading: false,
       pickerPool: '', pickerQ: '', pickerPoolQ: '', pickerLocked: false,
       facetGroups: [], facetLoading: false, facetCache: {},
+      stageFocusUid: 1, stageCam: null,
     },
     // 池内切片选择：{池名: [切片 slug]}。空数组 / 缺键 = 整池，行为与没有切片时一致。
     facets: {},
@@ -40,7 +41,8 @@ export function createState() {
     vocab: { ready: null, items: [], q: '', scope: '', uid: 0, open: false, loading: false },
     form: { recipe_id: '', pulls: 3, count: 1, seed: '', filter: '',
       gen_profile_id: '', filterMode: 'pool',
-      drawLens: 'inspire', bgTail: true, roiZoom: false, compareRef: false },
+      drawLens: 'inspire', bgTail: true, roiZoom: false, compareRef: false,
+      stage3dMode: true, stage3dWide: false },
     filterPool: null, filterTagQ: '', tagOptions: [], hotTags: [],
     // 槽位 / LoRA 草稿不再放这里：它们只在配方页与设置页内部有意义，
     // 住在各自 Vue 组件的 reactive 里，跟着组件一起创建与销毁。
