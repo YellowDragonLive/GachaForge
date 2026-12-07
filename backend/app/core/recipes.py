@@ -55,29 +55,33 @@ def strip_count_tags(tags: list[str]) -> tuple[list[str], list[str]]:
     return kept, removed
 
 
+def pick_entry(pools: list[PoolData], want: str) -> tuple[Any, PoolData] | None:
+    """锁定到具体条目并返回 (条目, 所属池)，保留中文 label 与池来源。"""
+    want = (want or "").strip().lower()
+    if not want or not pools:
+        return None
+    for p in pools:
+        for it in p.items:
+            if (it.label or "").strip().lower() == want:
+                return it, p
+    for p in pools:
+        for it in p.items:
+            if want in (it.label or "").lower():
+                return it, p
+    return None
+
+
 def pick_tags(pools: list[PoolData], want: str) -> list[str] | None:
     """锁定到具体条目：先按 label 精确匹配，再退化为包含匹配。
 
     返回该条目的全部 tag（角色条目常是「artoria pendragon (fate), fate (series)」
     这种多 tag 形式，要拆开才能和随机抽取的结果同构处理）；找不到返回 None。
     """
-    want = (want or "").strip().lower()
-    if not want or not pools:
-        return None
-    items = merge_pools(pools).items
-    hit = None
-    for it in items:
-        if (it.label or "").strip().lower() == want:
-            hit = it
-            break
-    if hit is None:
-        for it in items:
-            if want in (it.label or "").lower():
-                hit = it
-                break
+    hit = pick_entry(pools, want)
     if hit is None:
         return None
-    return [t.strip() for t in str(hit.tags or "").split(",") if t.strip()]
+    it, _ = hit
+    return [t.strip() for t in str(it.tags or "").split(",") if t.strip()]
 
 
 def resolve_pools(spec: str, all_pools: list[PoolData]) -> list[PoolData]:
@@ -103,14 +107,18 @@ def merge_pools(pools: list[PoolData]) -> PoolData:
                     pools[0].source if pools else "", items)
 
 
-def draw_tags(rng, pools: list[PoolData], count: int) -> list[str]:
+def draw_entries(rng, pools: list[PoolData], count: int) -> list[tuple[Any, PoolData]]:
     if not pools:
         return []
-    merged = merge_pools(pools)
-    if not merged.items:
+    pairs = [(it, p) for p in pools for it in p.items]
+    if not pairs:
         return []
-    k = min(max(1, int(count)), len(merged.items))
-    return [merged.items[i].tags for i in rng.sample(range(len(merged.items)), k)]
+    k = min(max(1, int(count)), len(pairs))
+    return [pairs[i] for i in rng.sample(range(len(pairs)), k)]
+
+
+def draw_tags(rng, pools: list[PoolData], count: int) -> list[str]:
+    return [it.tags for it, _ in draw_entries(rng, pools, count)]
 
 
 def expand_template(tpl: str, all_pools: list[PoolData], rng) -> str:
@@ -172,6 +180,8 @@ def strip_detail_weights(detail: list[dict]) -> list[dict]:
 def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
     """执行一次配方 → {prompt, detail}。detail 记录每个槽位抽到了什么。"""
     parts: list[str] = []
+    bg_tail_parts: list[str] = []
+    bg_tail = bool(recipe.get("bg_tail"))
     detail: list[dict] = []
     head = str(recipe.get("fixed_head") or "").strip()
     if head:
@@ -198,6 +208,9 @@ def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
         slot_mode = str(slot.get("mode") or "").strip()
         locked: list[str] = []
         from_tags = False       # 锁定的条目不是从池里查到的，而是用它自带的 tags
+        entry_pool = ""
+        entry_label = ""
+        entry_kind = ""
         if free:
             # 手填的任意值：不查池子，也不吃 filter。池里没有的东西一样要能用——
             # 自造词、外部画师名、`(masterpiece:1.2)` 这类 A1111 语法都走这条。
@@ -206,10 +219,18 @@ def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
             locked = [free]
         elif pick:
             # 锁定优先且不吃 filter：用户明确点了这件衣服，就不该被筛选条件再筛掉。
-            tags = pick_tags(pools, pick)
-            if tags is None:
+            hit_entry = pick_entry(pools, pick)
+            if hit_entry is None:
                 # 换随机范围（选了别的池）不该连坐已锁定的条目：锁的是「这条不变」，
                 # 不是「这条必须还在我刚挑的池里」。回退到全部池再找一遍。
+                hit_entry = pick_entry(all_pools, pick)
+            tags = None
+            if hit_entry is not None:
+                entry_pool = str(hit_entry[1].name or "")
+                entry_kind = str(hit_entry[1].friendly or "")
+                entry_label = str(hit_entry[0].label or "")
+                tags = [t.strip() for t in str(hit_entry[0].tags or "").split(",") if t.strip()]
+            else:
                 tags = pick_tags(all_pools, pick)
             if tags is None:
                 # 池被禁用 / 条目被删：锁定值自带 tags 时直接用。
@@ -218,6 +239,7 @@ def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
                 tags = [t.strip() for t in raw.split(",") if t.strip()] or None
                 if tags:
                     from_tags = True
+                    entry_label = pick
             if tags is None:
                 detail.append({
                     "slot": name, "tags": [], "empty": True,
@@ -226,11 +248,31 @@ def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
                 continue
             locked = [pick]
         else:
-            tags = draw_tags(rng, filtered, int(slot.get("count", 1) or 1))
+            picked_entries = draw_entries(rng, filtered, int(slot.get("count", 1) or 1))
+            tags = [it.tags for it, _ in picked_entries]
+            if picked_entries:
+                entry_pool = str(picked_entries[0][1].name or "")
+                entry_kind = str(picked_entries[0][1].friendly or "")
+                labels = [str(it.label or "").strip() for it, _ in picked_entries if str(it.label or "").strip()]
+                entry_label = " / ".join(labels)
         tags, removed_count = strip_count_tags(tags)
         if tags:
-            parts.extend(tags)
+            is_bg = ((str(name or "") == "背景")
+                     or (entry_kind == "背景")
+                     or any(p.friendly == "背景" for p in pools))
+            if bg_tail and is_bg:
+                bg_tail_parts.extend(tags)
+            else:
+                parts.extend(tags)
             item = {"slot": name, "tags": tags}
+            if entry_pool:
+                item["pool"] = entry_pool
+            if entry_label:
+                item["label"] = entry_label
+            if entry_kind:
+                item["kind"] = entry_kind
+            if bg_tail and is_bg:
+                item["tail_placed"] = True
             if group_key:
                 item["group"] = group_key
                 item["mode"] = slot_mode
@@ -259,6 +301,8 @@ def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
         if text:
             parts.append(text)
             detail.append({"slot": "template", "tags": [text]})
+    if bg_tail_parts:
+        parts.extend(bg_tail_parts)
     tail = str(recipe.get("fixed_tail") or "").strip()
     if tail:
         parts.append(tail)

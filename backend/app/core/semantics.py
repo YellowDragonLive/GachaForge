@@ -11,12 +11,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from urllib.parse import quote
+
 import numpy as np
 
 from ..config import ROOT
 from . import embed
 
 INDEX_DIR = ROOT / "data" / "semantics"
+FALLBACK_THUMBS_DIR = ROOT / "艺术家智能选择" / "artist_style_test_20260526" / "thumbnails"
 
 
 class SemanticsUnavailable(RuntimeError):
@@ -69,10 +72,24 @@ def load() -> Index:
     return idx
 
 
+def _resolve_thumbs_dir(meta: dict) -> Path | None:
+    """优先使用索引记录的相对/绝对目录；目录搬迁失效时自动回退项目内样图目录。"""
+    raw = str(meta.get("thumbs_dir") or "").strip()
+    if raw:
+        cand = Path(raw)
+        if not cand.is_absolute():
+            cand = ROOT / cand
+        if cand.is_dir():
+            return cand.resolve()
+    if FALLBACK_THUMBS_DIR.is_dir():
+        return FALLBACK_THUMBS_DIR.resolve()
+    return None
+
+
 def status() -> dict:
     try:
         idx = load()
-        thumbs = Path(idx.meta.get("thumbs_dir", ""))
+        thumbs = _resolve_thumbs_dir(idx.meta)
         return {
             "ready": True,
             "encoder": idx.meta.get("encoder"),
@@ -81,7 +98,7 @@ def status() -> dict:
             "tag_count": len(idx.tags),
             "built_at": idx.meta.get("built_at"),
             "source": idx.meta.get("source"),
-            "thumbs_ready": thumbs.is_dir(),
+            "thumbs_ready": thumbs is not None and thumbs.is_dir(),
             "thumbs_count": sum(1 for it in idx.items if it.get("thumb")),
             "embed_ready": embed.is_ready(),
         }
@@ -92,8 +109,8 @@ def status() -> dict:
 def thumb_path(index: int) -> Path:
     """按构建时记录的缩略图文件名取图，严格限制在白名单目录内。"""
     idx = load()
-    root = Path(idx.meta.get("thumbs_dir", "")).resolve()
-    if not str(root) or not root.is_dir():
+    root = _resolve_thumbs_dir(idx.meta)
+    if root is None or not root.is_dir():
         raise SemanticsUnavailable("画师样图目录不可用")
     item = next((it for it in idx.items if it.get("index") == index), None)
     name = (item or {}).get("thumb")
@@ -183,8 +200,11 @@ def _loose_artist(name: str) -> str:
 
 
 def _thumb_root() -> Path:
-    root = Path(load().meta.get("thumbs_dir", ""))
-    if not str(root) or not root.is_dir():
+    try:
+        root = _resolve_thumbs_dir(load().meta)
+    except SemanticsUnavailable:
+        root = FALLBACK_THUMBS_DIR.resolve() if FALLBACK_THUMBS_DIR.is_dir() else None
+    if root is None or not root.is_dir():
         raise SemanticsUnavailable("画师样图目录不可用")
     return root
 
@@ -230,3 +250,71 @@ def artist_thumb(name: str) -> Path | None:
         if hit is not None:
             return hit
     return None
+
+
+_PROFILE_INDEX: dict = {"sig": None, "exact": {}, "loose": {}}
+
+
+def _profile_lookup() -> tuple[dict, dict]:
+    sig = _signature()
+    if _PROFILE_INDEX["sig"] == sig:
+        return _PROFILE_INDEX["exact"], _PROFILE_INDEX["loose"]
+    idx = load()
+    exact: dict[str, dict] = {}
+    loose: dict[str, dict] = {}
+    for it in idx.items:
+        raw = str(it.get("name") or "").strip()
+        if not raw:
+            continue
+        for k in {_norm_artist(raw, keep_prefix=True), _norm_artist(raw)}:
+            if k:
+                exact.setdefault(k, it)
+                loose.setdefault(_loose_artist(k), it)
+    _PROFILE_INDEX.update(sig=sig, exact=exact, loose=loose)
+    return exact, loose
+
+
+def artist_profile(name: str) -> dict | None:
+    """按画师名返回深度研判档案 + 样图地址（供抽卡结果卡翻面与画风模式直接渲染）。"""
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    hit = None
+    try:
+        exact, loose = _profile_lookup()
+        for k in (_norm_artist(raw, keep_prefix=True), _norm_artist(raw), _loose_artist(raw)):
+            hit = exact.get(k) or loose.get(k)
+            if hit is not None:
+                break
+    except SemanticsUnavailable:
+        hit = None
+    has_img = artist_thumb(raw) is not None
+    if hit is None and not has_img:
+        return None
+    thumb_ok = False
+    try:
+        thumb_ok = _thumb_root().is_dir()
+    except SemanticsUnavailable:
+        thumb_ok = False
+    thumb_url = None
+    if thumb_ok and hit and hit.get("thumb"):
+        thumb_url = f"/api/semantics/thumb?index={hit['index']}"
+    elif thumb_ok and has_img:
+        thumb_url = "/api/semantics/artist-thumb?name=" + quote(raw, safe="")
+    if hit is None:
+        return {"name": raw, "thumb_url": thumb_url, "core": False,
+                "selected": False, "favorite": False}
+    return {
+        "index": hit.get("index"),
+        "name": hit.get("name") or raw,
+        "alias_cn": hit.get("alias_cn") or "",
+        "genre": hit.get("genre") or "",
+        "weight": hit.get("weight") or "",
+        "tips": hit.get("tips") or "",
+        "description": hit.get("description") or "",
+        "styles_cn": (hit.get("styles_cn") or [])[:6],
+        "core": bool(hit.get("core")),
+        "selected": bool(hit.get("selected")),
+        "favorite": bool(hit.get("favorite")),
+        "thumb_url": thumb_url,
+    }

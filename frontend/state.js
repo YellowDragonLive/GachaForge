@@ -25,6 +25,7 @@ export function createState() {
     // 结果卡片内联状态：draw_id → 最新任务 / 已出图片 / 生成真正用的词（含预设前缀）
     drawJobs: {}, drawImages: {}, drawPrompts: {},
     tuning: false, tuneDraft: null, settingsPid: null,
+    altOpen: false, selectedDrawIdx: 0, flippedCards: {}, cardImgIdx: {},
     gallery: { favorite: '', origin: '', min_rating: 0 },
     // 装配：人数 = 人物卡张数；所有格子默认关闭（白纸起步）
     assembly: {
@@ -38,7 +39,8 @@ export function createState() {
     // 意群双语补全的临时 UI 态：不持久化
     vocab: { ready: null, items: [], q: '', scope: '', uid: 0, open: false, loading: false },
     form: { recipe_id: '', pulls: 3, count: 1, seed: '', filter: '',
-      gen_profile_id: '', filterMode: 'pool' },
+      gen_profile_id: '', filterMode: 'pool',
+      drawLens: 'inspire', bgTail: true, roiZoom: false, compareRef: false },
     filterPool: null, filterTagQ: '', tagOptions: [], hotTags: [],
     // 槽位 / LoRA 草稿不再放这里：它们只在配方页与设置页内部有意义，
     // 住在各自 Vue 组件的 reactive 里，跟着组件一起创建与销毁。

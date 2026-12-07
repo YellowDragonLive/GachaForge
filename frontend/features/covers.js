@@ -8,21 +8,51 @@ import { state } from '../store.js';
 import { $, view } from '../core/ui.js';
 import { coverPopoverHtml } from '../widgets.js';
 
-// ---------------- 按需悬浮封面：一次只显示一张，按 key 缓存 ----------------
+// ---------------- 按需悬浮封面：挂 body + fixed 定位，绝不被卡片 overflow 裁切 ----------------
+const COVER_POP_W = 220;
+const COVER_POP_H = 232;
+let coverPopHost = null;
+let coverOwner = null;
+
+function coverHostEl() {
+  if (coverPopHost && coverPopHost.isConnected) return coverPopHost;
+  coverPopHost = document.createElement('div');
+  coverPopHost.className = 'cover-pop-host';
+  coverPopHost.hidden = true;
+  document.body.appendChild(coverPopHost);
+  return coverPopHost;
+}
+
 export function hideCover(el) {
-  const pop = el && el.querySelector ? el.querySelector('.cover-pop') : null;
-  if (pop) pop.remove();
+  if (el && el.querySelector) {
+    const legacy = el.querySelector('.cover-pop');
+    if (legacy) legacy.remove();
+  }
+  if (!el || coverOwner === el) {
+    coverOwner = null;
+    if (coverPopHost) coverPopHost.hidden = true;
+  }
 }
 
 export function paintCover(el, cover) {
-  // coverActive 由进入时置位、离开时清除；异步请求返回时若已离开就不插入孤儿浮层
+  // coverActive 由进入时置位、离开时清除；异步请求返回时若已离开就不显示孤儿浮层
   if (!el || !el.isConnected || el.dataset.coverActive !== '1') return;
-  hideCover(el);
-  el.insertAdjacentHTML('beforeend', coverPopoverHtml(cover));
+  const host = coverHostEl();
+  coverOwner = el;
+  host.innerHTML = coverPopoverHtml(cover);
+  host.hidden = false;
+  const r = el.getBoundingClientRect();
+  let top = r.bottom + 6;
+  if (top + COVER_POP_H > window.innerHeight - 8) {
+    top = Math.max(8, r.top - COVER_POP_H - 6);
+  }
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - COVER_POP_W - 8));
+  host.style.left = `${Math.round(left)}px`;
+  host.style.top = `${Math.round(top)}px`;
 }
 
 export async function showCover(el) {
-  if (!el || el.querySelector('.cover-pop')) return;
+  if (!el || (coverOwner === el && coverPopHost && !coverPopHost.hidden)) return;
   const key = String(el.dataset.coverKey || '');
   if (!key) return;
   el.dataset.coverActive = '1';
@@ -100,6 +130,10 @@ export function showThumbPop(el) {
 }
 
 export function hideThumbPop() {
+  if (coverPopHost) {
+    coverPopHost.hidden = true;
+    coverOwner = null;
+  }
   if (!thumbPop) return;
   thumbPop.hidden = true;
   thumbPop.dataset.url = '';

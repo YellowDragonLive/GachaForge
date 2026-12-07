@@ -133,6 +133,8 @@ export function asmPersonCard(p, idx) {
     <div class="char-head">
       <span class="char-idx">P${idx + 1}</span>
       <span class="char-name" title="${esc(name || '角色交给骰子')}">${esc(name || '随机角色')}</span>
+      ${keys.length ? `<button type="button" class="asm-hist-link" data-act="asm-portrait" data-uid="${p.uid}"
+        data-portrait="${esc(keys.join(','))}" data-title="${esc(name)}" title="查看该角色历史出图">图鉴</button>` : ''}
       <span class="asm-gender">${gBtn('female', '女')}${gBtn('male', '男')}${gBtn('other', '其他')}</span>
       <span class="asm-card-ops">
         <button type="button" data-act="asm-copy" data-uid="${p.uid}">复制</button>
@@ -539,6 +541,11 @@ export async function asmSetMode(mode) {
   const cfg = asmCurrentCfg();
   if (!cfg) return;
   cfg.mode = mode;
+  if (mode !== 'locked') {
+    cfg.pick = '';
+    cfg.free = '';
+    cfg.tags = '';
+  }
   state.assembly.picking = null;
   await refresh('draw');
 }
@@ -566,6 +573,89 @@ export async function asmPick(label, tags, free = false) {
   }
   state.assembly.picking = null;
   await refresh('draw');
+}
+
+/** 将抽卡结果中的单个槽位锁回（或解锁）左侧装配面板，打通「抽中好词 → 固定收敛」飞轮。 */
+export function applySlotLockToAssembly({ scope, key, personIdx = 0, pickName, tags, free = false }) {
+  const a = state.assembly;
+  if (!key) return { ok: false, locked: false, label: '' };
+  let target = null;
+  let person = null;
+  if (scope === 'scene') {
+    if (!a.scene[key]) return { ok: false, locked: false, label: '' };
+    target = a.scene[key];
+  } else {
+    const pIdx = Math.max(0, Number(personIdx) || 0);
+    while (a.people.length <= pIdx) a.people.push(makePerson(a.nextUid++));
+    person = a.people[pIdx];
+    if (!person.slots[key]) return { ok: false, locked: false, label: '' };
+    target = person.slots[key];
+  }
+  const cleanPick = String(pickName || '').trim();
+  const cleanTags = String(tags || cleanPick).trim();
+  const alreadySame = target.mode === 'locked' && (
+    (free && target.free === cleanTags) || (!free && target.pick === cleanPick)
+  );
+  if (alreadySame) {
+    target.mode = 'random';
+    target.pick = '';
+    target.free = '';
+    target.tags = '';
+    saveAssembly();
+    return { ok: true, locked: false, label: cleanPick || cleanTags };
+  }
+  target.mode = 'locked';
+  target.free = free ? cleanTags : '';
+  target.pick = free ? '' : cleanPick;
+  target.tags = cleanTags;
+  if (person && key === 'role') {
+    const hay = `${cleanTags} ${cleanPick}`.toLowerCase();
+    const girls = (hay.match(/\b\d*girls?\b|\bfemale\b/g) || []).length;
+    const boys = (hay.match(/\b\d*boys?\b|\bmale\b/g) || []).length;
+    if (boys > girls) person.gender = 'male';
+    else if (girls > boys) person.gender = 'female';
+  }
+  saveAssembly();
+  return { ok: true, locked: true, label: cleanPick || cleanTags };
+}
+
+/** 一键将整张结果卡的所有可映射部位采纳为左侧装配锁定底座（支持多人 P1/P2 分槽与性别同步）。 */
+export function adoptDrawToAssembly(richItems) {
+  const list = Array.isArray(richItems) ? richItems : [];
+  const a = state.assembly;
+  const filled = new Set();
+  let count = 0;
+  list.forEach((it) => {
+    if (!it || !it.asmKey) return;
+    const slotId = `${it.scope}:${it.scope === 'person' ? (it.personIdx || 0) : 0}:${it.asmKey}`;
+    if (filled.has(slotId)) return;
+    filled.add(slotId);
+    let target = null;
+    let person = null;
+    if (it.scope === 'scene' && a.scene[it.asmKey]) {
+      target = a.scene[it.asmKey];
+    } else if (it.scope === 'person') {
+      const pIdx = Math.max(0, Number(it.personIdx) || 0);
+      while (a.people.length <= pIdx) a.people.push(makePerson(a.nextUid++));
+      person = a.people[pIdx];
+      target = person.slots[it.asmKey];
+    }
+    if (!target) return;
+    target.mode = 'locked';
+    target.free = it.free ? it.tags : '';
+    target.pick = it.free ? '' : (it.pickName || it.tags);
+    target.tags = it.tags;
+    if (person && it.asmKey === 'role') {
+      const hay = `${it.tags || ''} ${it.pickName || ''}`.toLowerCase();
+      const girls = (hay.match(/\b\d*girls?\b|\bfemale\b/g) || []).length;
+      const boys = (hay.match(/\b\d*boys?\b|\bmale\b/g) || []).length;
+      if (boys > girls) person.gender = 'male';
+      else if (girls > boys) person.gender = 'female';
+    }
+    count += 1;
+  });
+  saveAssembly();
+  return count;
 }
 
 /** 装配状态随抽卡台一起持久化：刷新 / 切视图回来不用重配一遍两个人物。 */

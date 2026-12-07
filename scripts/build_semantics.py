@@ -33,7 +33,10 @@ import numpy as np  # noqa: E402
 from backend.app.config import ROOT as APP_ROOT  # noqa: E402
 from backend.app.core import embed  # noqa: E402
 
-DEFAULT_SOURCE = Path("X:/game/noobaiStyleCollection_v12/艺术家智能选择")
+DEFAULT_CANDIDATES = [
+    APP_ROOT / "艺术家智能选择",
+    Path("X:/game/noobaiStyleCollection_v12/艺术家智能选择"),
+]
 INDEX_DIR = APP_ROOT / "data" / "semantics"
 ENCODER_NAME = "all-MiniLM-L6-v2 ONNX (local CPU)"
 
@@ -45,7 +48,7 @@ def resolve_source(raw: str | None) -> Path:
     import os
     if os.environ.get("GACHA_ARTIST_SOURCE"):
         candidates.append(Path(os.environ["GACHA_ARTIST_SOURCE"]))
-    candidates.append(DEFAULT_SOURCE)
+    candidates.extend(DEFAULT_CANDIDATES)
     for p in candidates:
         if (p / "noobai_data.json").is_file():
             return p
@@ -78,9 +81,25 @@ def load_sources(src: Path) -> dict:
             m = re.match(r"^(\d+)_", f.name)
             if m and f.is_file() and f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
                 by_index[int(m.group(1))] = f.name
+    kb_path = src / "NOOBAI_ARTISTS_KNOWLEDGE_BASE.md"
+    kb = {}
+    if kb_path.is_file():
+        for line in kb_path.read_text(encoding="utf-8").splitlines():
+            # | **#595** | `oda non` | 织田non | 极致丰满高亮油肌风 | `0.6 - 0.8` | 强烈的油亮皮肤... |
+            m = re.match(
+                r"^\|\s*\*\*#(\d+)\*\*\s*\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|",
+                line.strip(),
+            )
+            if m:
+                kb[int(m.group(1))] = {
+                    "alias_cn": m.group(3).strip(),
+                    "genre": m.group(4).strip(),
+                    "weight": m.group(5).strip(),
+                    "tips": m.group(6).strip(),
+                }
     return {"artists": artists, "profiles": profiles, "selected": selected,
             "core": core, "favorites": favorites, "thumbs_dir": thumbs,
-            "thumbs": by_index}
+            "thumbs": by_index, "kb": kb}
 
 
 def build_items(src: dict) -> list[dict]:
@@ -97,19 +116,25 @@ def build_items(src: dict) -> list[dict]:
         if not (distinct or selected or core or favorite):
             continue
         p = src["profiles"].get(index, {})
+        kb_row = src.get("kb", {}).get(index, {})
         cn = [str(x).strip() for x in (p.get("styles_cn") or []) if str(x).strip()]
         en = [str(x).strip() for x in (p.get("styles_en") or []) if str(x).strip()]
         if not cn and not en:
             # 中英标签按「中文在前、英文在后」的回填规律切分
             cn = [s for s in styles if re.search(r"[\u4e00-\u9fff]", s)]
             en = [s for s in styles if s not in cn]
+        genre = str(kb_row.get("genre") or p.get("genre") or "")
+        weight = str(kb_row.get("weight") or p.get("weight") or "")
+        alias_cn = str(kb_row.get("alias_cn") or p.get("name_cn") or "")
+        tips = str(kb_row.get("tips") or "")
+        desc = str(p.get("description") or "")
         parts = [str(a.get("name", "")).strip()]
+        if alias_cn:
+            parts.append(alias_cn)
         parts += cn + en
-        for key in ("genre", "genre_en"):
-            if p.get(key):
-                parts.append(str(p[key]).strip())
-        if p.get("description"):
-            parts.append(str(p["description"]).strip())
+        for val in (genre, p.get("genre_en"), desc, tips):
+            if val:
+                parts.append(str(val).strip())
         if core:
             parts.append("核心画师 精选")
         elif selected:
@@ -119,15 +144,18 @@ def build_items(src: dict) -> list[dict]:
         items.append({
             "index": index,
             "name": str(a.get("name", "")).strip(),
+            "alias_cn": alias_cn,
             "styles_cn": cn[:8],
             "styles_en": en[:8],
-            "genre": str(p.get("genre") or ""),
-            "weight": str(p.get("weight") or ""),
+            "genre": genre,
+            "weight": weight,
+            "tips": tips,
+            "description": desc[:160] if desc else "",
             "core": core,
             "selected": selected,
             "favorite": favorite,
             "thumb": src["thumbs"].get(index),
-            "_tags": list(dict.fromkeys(cn + en + ([p["genre"]] if p.get("genre") else []))),
+            "_tags": list(dict.fromkeys(cn + en + ([genre] if genre else []))),
             "_text": " ".join(x for x in parts if x),
         })
     return items
@@ -156,12 +184,23 @@ def build(src: Path, force: bool) -> dict:
         row = {k: v for k, v in it.items() if not k.startswith("_")}
         row["tag_ids"] = [tag_pos[t] for t in it["_tags"]]
         clean.append(row)
+    root_res = APP_ROOT.resolve()
+    src_res = src.resolve()
+    thumbs_res = data["thumbs_dir"].resolve()
+    try:
+        source_str = src_res.relative_to(root_res).as_posix()
+    except ValueError:
+        source_str = str(src_res)
+    try:
+        thumbs_str = thumbs_res.relative_to(root_res).as_posix()
+    except ValueError:
+        thumbs_str = str(thumbs_res)
     meta = {
         "encoder": ENCODER_NAME,
         "dim": embed.DIM,
         "built_at": datetime.now().isoformat(timespec="seconds"),
-        "source": str(src),
-        "thumbs_dir": str(data["thumbs_dir"].resolve()),
+        "source": source_str,
+        "thumbs_dir": thumbs_str,
         "items": clean,
     }
     (INDEX_DIR / "meta.json").write_text(

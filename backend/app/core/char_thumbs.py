@@ -50,10 +50,14 @@ def _load() -> dict | None:
         return None
     exact: dict[str, Path] = {}
     loose: dict[str, Path] = {}
+    dir_res = DIR.resolve()
     for e in data.get("entries", []):
-        f = DIR / str(e.get("file") or "")
-        if not f.is_file():
-            continue  # 图片被删了就当没这张，不返回坏路径
+        rel = str(e.get("file") or "").strip()
+        if not rel:
+            continue
+        f = (DIR / rel).resolve()
+        if dir_res not in f.parents or not f.is_file():
+            continue  # 越界或图片被删了就当没这张，不返回坏路径
         for key in (e.get("full"), e.get("name")):
             k = _norm(key)
             if not k:
@@ -76,7 +80,10 @@ def thumb_path(name: str) -> Path | None:
     cache = _load()
     if cache is None:
         return None
-    # 支持逗号分隔的多个候选（角色条目的 tags 是 `作品, 角色, 作品`）
+    # 先试整串精确匹配（避免首个作品名 part 抢跑），再按逗号拆单个角色名兜底
+    whole = cache["exact"].get(_norm(key))
+    if whole is not None:
+        return whole
     for part in key.split(","):
         p = part.strip()
         if not p:

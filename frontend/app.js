@@ -44,7 +44,28 @@ async function refreshBase() {
 
 function onKeydown(e) {
   const t = e.target;
-  if (!t.dataset) return;
+  const tag = (t && t.tagName) ? t.tagName.toLowerCase() : '';
+  if (state.view === 'draw' && state.form.drawLens === 'outfit'
+      && !['input', 'textarea', 'select'].includes(tag) && state.draws.length > 1) {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      state.selectedDrawIdx = (state.selectedDrawIdx + 1) % state.draws.length;
+      renderDraw();
+      return;
+    }
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      state.selectedDrawIdx = (state.selectedDrawIdx - 1 + state.draws.length) % state.draws.length;
+      renderDraw();
+      return;
+    }
+  }
+  if (t.id === 'styleFeelQ' && e.key === 'Enter') {
+    const go = document.querySelector('[data-act="style-feel-go"]');
+    if (go) go.click();
+    return;
+  }
+  if (!t || !t.dataset) return;
   if (t.dataset.qf) { onQuickFilterKey(t, e); return; }
   // 补全浮层打开时先让它吃掉 ↑↓ / Enter / Esc，免得 Enter 同时触发抽卡之类的快捷键
   if (t.dataset.suggest && suggestKey(t, e)) return;
@@ -216,6 +237,14 @@ async function boot() {
   view.addEventListener('change', onChange);
   view.addEventListener('input', onInput);
   view.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', (e) => {
+    if (!view.contains(e.target)) onKeydown(e);
+  });
+  view.addEventListener('toggle', (e) => {
+    if (e.target && e.target.classList && e.target.classList.contains('asm-alternate')) {
+      state.altOpen = !!e.target.open;
+    }
+  }, true);
   view.addEventListener('mouseover', onCoverOver);
   view.addEventListener('mouseout', onCoverOut);
   view.addEventListener('focusin', onCoverOver);

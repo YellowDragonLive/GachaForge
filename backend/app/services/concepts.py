@@ -104,7 +104,15 @@ def _upsert(concepts: dict, key: str, disp: str, kind: str, pool: str,
 def concept_keys_for_image(db: Session, image_id: int) -> list[dict]:
     """从关系表抽出这张图对应的全部概念；不解析任何 JSON、不切整段 prompt。"""
     asset = db.scalar(select(ImageAsset).where(ImageAsset.image_id == image_id))
-    kinds = {str(k) for k in db.execute(select(Pool.kind)).scalars() if k}
+    pool_rows = db.execute(select(Pool.slug, Pool.name, Pool.kind)).all()
+    kinds = {str(k) for _, _, k in pool_rows if k}
+    pool_to_kind: dict[str, str] = {}
+    for slug, name, k in pool_rows:
+        if k:
+            if name:
+                pool_to_kind[str(name)] = str(k)
+            if slug:
+                pool_to_kind[str(slug)] = str(k)
     found: dict[str, dict] = {}
 
     if asset and asset.draw_id:
@@ -112,10 +120,16 @@ def concept_keys_for_image(db: Session, image_id: int) -> list[dict]:
                            .order_by(DrawSlot.idx)).all()
         for slot in slots:
             raw = str(slot.slot or "").strip()
-            # 模板固定段不是「抽到的概念」，不能进索引，更不能变成裸关键字过滤
-            if raw.lower() in ("fixed_head", "fixed_tail", "template") or slot.empty:
+            # 模板固定段与预设正/负词、人数词不是「抽到的概念」，不能进索引，更不能把负向词变成概念卡片
+            if raw.lower() in ("fixed_head", "fixed_tail", "template",
+                               "positive", "negative", "count_tags") or slot.empty:
                 continue
-            kind = ALIAS.get(raw.lower()) or (raw if raw in kinds else "")
+            raw_pool = str(slot.pool or "").strip()
+            kind = (ALIAS.get(raw.lower())
+                    or (raw if raw in kinds else "")
+                    or pool_to_kind.get(raw_pool)
+                    or pool_to_kind.get(raw)
+                    or "")
             pool = kind if kind in kinds else ""
             tags = db.scalars(select(DrawSlotTag.tag)
                               .where(DrawSlotTag.slot_id == slot.id)

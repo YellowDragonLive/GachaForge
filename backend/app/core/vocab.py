@@ -152,3 +152,30 @@ def translate(text: str) -> dict:
             ens.append(p)
             missing.append(p)
     return {"text": raw, "en": ", ".join(ens), "missing": missing}
+
+
+def lookup_zh(tags: str | list[str]) -> str:
+    """将英文 tag 串查表翻译为简短中文提示（只读内存 O(1)，词表不可用时静默返回空串）。"""
+    try:
+        _INDEX.refresh()
+    except VocabUnavailable:
+        return ""
+    chunks = tags if isinstance(tags, list) else [tags]
+    out: list[str] = []
+    seen: set[str] = set()
+    for chunk in chunks:
+        for raw in re.split(r"[,，]", str(chunk or "")):
+            clean = re.sub(r"\s+", " ", raw.replace("\\", "").strip()).lower()
+            if not clean:
+                continue
+            zh = (_INDEX.by_en.get(clean)
+                  or _INDEX.by_en.get(clean.replace(" ", "_"))
+                  or _INDEX.by_en.get(clean.replace("_", " ")))
+            if zh and zh not in seen:
+                seen.add(zh)
+                out.append(zh)
+            if len(out) >= 4:
+                break
+        if len(out) >= 4:
+            break
+    return " / ".join(out)

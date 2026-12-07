@@ -330,6 +330,10 @@ export function semanticCardsHtml(items) {
   }).join('')}</div>`;
 }
 
+const SKIP_INTERNAL_SLOTS = new Set([
+  'fixed_head', 'fixed_tail', 'template', 'positive', 'negative', 'count_tags',
+]);
+
 /** 抽卡结果卡：只给概念 chip，悬浮时按需拉一张代表图，不再一次铺多张 <img>。 */
 export function conceptStripHtml(detail, thumbMap) {
   const rows = Array.isArray(detail) ? detail : [];
@@ -337,6 +341,7 @@ export function conceptStripHtml(detail, thumbMap) {
   const seen = new Set();
   for (const s of rows) {
     if (!s || typeof s !== 'object' || s.empty || s.skipped) continue;
+    if (SKIP_INTERNAL_SLOTS.has(String(s.slot || '').trim().toLowerCase())) continue;
     const tags = Array.isArray(s.tags) ? s.tags
       : (typeof s.tags === 'string' ? [s.tags] : []);
     const cand = [...tags];
@@ -523,8 +528,9 @@ export function countTagsFor(people) {
  * 同一意群的 tag 挨在一起 = 天然分组，A 的衣着不会串到 B 身上。
  * 旧版的全局 a.extra 也兼容：有值时并入场景意群末尾，避免老会话丢词。
  */
-export function assemblyToDefinition(assembly) {
+export function assemblyToDefinition(assembly, opts = {}) {
   const a = assembly && typeof assembly === 'object' ? assembly : {};
+  const o = opts && typeof opts === 'object' ? opts : {};
   const scene = a.scene && typeof a.scene === 'object' ? a.scene : {};
   const people = Array.isArray(a.people) ? a.people.filter(Boolean) : [];
   const slots = [];
@@ -562,11 +568,13 @@ export function assemblyToDefinition(assembly) {
     PERSON_SLOTS.forEach((d) => push(p.slots && p.slots[d.key], g));
     pushExtra(p.extra, g);
   });
-  return {
+  const out = {
     fixed_head: 'masterpiece, best quality',
     count_tags: countTagsFor(people),
     slots,
   };
+  if (o.bgTail) out.bg_tail = true;
+  return out;
 }
 
 /** 装配是否真的有内容：全关 = 不算，避免把空定义发给后端。 */
@@ -1029,4 +1037,84 @@ export function facetChipsHtml(groups, selected) {
     : '';
   // 组名自己就是分隔符，不再插竖线：wrap 之后竖线会孤零零挂在行尾（「无发 3 |」）。
   return clear + list.map(group).join('');
+}
+
+// ---------------- 结果卡富语义解析：将 detail 映射回可交互部位与视觉锚点 ----------------
+const KIND_TO_SLOT_MAP = {
+  角色: { scope: 'person', key: 'role', label: '角色' },
+  发型: { scope: 'person', key: 'hair', label: '发型' },
+  眼睛: { scope: 'person', key: 'face', label: '眼睛' },
+  表情: { scope: 'person', key: 'face', label: '表情' },
+  服装: { scope: 'person', key: 'outfit', label: '衣着' },
+  身体: { scope: 'person', key: 'outfit', label: '身体' },
+  物品: { scope: 'person', key: 'gear', label: '装备' },
+  动物: { scope: 'person', key: 'gear', label: '伴宠' },
+  动作: { scope: 'person', key: 'action', label: '动作' },
+  背景: { scope: 'scene', key: 'background', label: '背景' },
+  颜色: { scope: 'scene', key: 'style', label: '色彩' },
+  风格: { scope: 'scene', key: 'style', label: '画风' },
+  画师: { scope: 'scene', key: 'artist', label: '画师' },
+  构图: { scope: 'scene', key: 'composition', label: '构图' },
+};
+
+/**
+ * 从单抽 detail 提取可交互词条、角色参考立绘、画师研判档案与冲突提示。
+ * 纯函数、零 DOM 依赖，供三种抽卡呈现透镜共用同一份结构化数据。
+ */
+export function extractDrawRich(detail) {
+  const rows = Array.isArray(detail) ? detail : [];
+  const items = [];
+  let roleMedia = null;
+  let artistMedia = null;
+  rows.forEach((raw, idx) => {
+    if (!raw || typeof raw !== 'object' || raw.empty || raw.skipped) return;
+    const slotName = String(raw.slot || raw.friendly || raw.pool || '').trim();
+    if (!slotName || SKIP_INTERNAL_SLOTS.has(slotName.toLowerCase())) return;
+    const tagArr = Array.isArray(raw.tags)
+      ? raw.tags.map((x) => String(x ?? '').trim()).filter(Boolean)
+      : (raw.tags ? [String(raw.tags).trim()] : []);
+    const tagText = tagArr.join(', ');
+    if (!tagText) return;
+    const kind = String(raw.kind || (KIND_TO_SLOT_MAP[slotName] ? slotName : '')).trim();
+    const mapped = KIND_TO_SLOT_MAP[kind] || KIND_TO_SLOT_MAP[slotName] || null;
+    const isExtra = slotName.startsWith('任意值·');
+    const group = String(raw.group || (isExtra ? slotName.replace(/^任意值·/, '') : '')).trim();
+    const pMatch = group.match(/^P(\d+)$/i);
+    const personIdx = pMatch ? Math.max(0, Number(pMatch[1]) - 1) : 0;
+    const zh = String(raw.zh || raw.label || '').trim();
+    const primary = zh && zh !== tagText ? zh : cut(tagText, 38);
+    const secondary = zh && zh !== tagText ? tagText : '';
+    const thumbUrl = safeUrl(raw.thumb_url);
+    const entry = {
+      idx,
+      slot: slotName,
+      pool: String(raw.pool || ''),
+      kind,
+      group,
+      personIdx,
+      shortLabel: mapped ? (personIdx > 0 ? `P${personIdx + 1}·${mapped.label}` : mapped.label)
+        : (isExtra ? (group ? `${group}·自由词` : '自由词') : cut(slotName, 8)),
+      scope: mapped ? mapped.scope : ((group === '场景' || (isExtra && slotName.includes('场景'))) ? 'scene' : 'person'),
+      asmKey: mapped ? mapped.key : '',
+      isExtra,
+      free: !!raw.free || isExtra,
+      locked: !!raw.locked,
+      pickName: String(raw.locked || raw.label || tagArr[0] || '').trim(),
+      tags: tagText,
+      primary,
+      secondary,
+      thumbUrl,
+      artistInfo: raw.artist_info && typeof raw.artist_info === 'object' ? raw.artist_info : null,
+      conflict: raw.conflict && typeof raw.conflict === 'object' ? raw.conflict : null,
+      tailPlaced: !!raw.tail_placed,
+    };
+    items.push(entry);
+    if (!roleMedia && (entry.asmKey === 'role' || kind === '角色') && thumbUrl) {
+      roleMedia = entry;
+    }
+    if (!artistMedia && (entry.asmKey === 'artist' || kind === '画师')) {
+      artistMedia = entry;
+    }
+  });
+  return { items, roleMedia, artistMedia };
 }

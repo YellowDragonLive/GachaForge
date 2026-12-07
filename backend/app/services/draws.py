@@ -13,10 +13,13 @@ import random
 import re
 from typing import Any
 
+from urllib.parse import quote
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..core import recipes as recipe_core
+from ..config import ROOT
+from ..core import char_thumbs, recipes as recipe_core, semantics as sem_core, vocab as vocab_core
 from ..core.pools import apply_filter_spec, build_prompt, draw_pull, pick_pools
 from ..errors import BadRequestError, ConflictError, NotFoundError
 from ..models import (Draw, DrawSession, DrawSlot, DrawSlotTag,
@@ -189,7 +192,7 @@ def session_profile_dict(db: Session, session_id: int) -> dict:
     """给生成 Worker 用：从关系表还原成 build_workflow 需要的字典。"""
     p = db.scalar(select(SessionProfile).where(SessionProfile.session_id == session_id))
     if p is None:
-        return dict(DEFAULT_PROFILE)
+        return preset_svc.resolve(None)
     loras = db.scalars(select(SessionLora).where(SessionLora.profile_id == p.id)
                        .order_by(SessionLora.idx)).all()
     return {"name": p.name, "checkpoint": p.checkpoint,
@@ -241,12 +244,14 @@ def _write_detail(db: Session, draw_id: int, detail: list[dict]) -> None:
                         reason=str(item.get("reason") or ""))
         db.add(slot)
         db.flush()
+        is_free = bool(item.get("free"))
+        locked_val = str(item.get("locked") or "")
         _set_slot_extra(db, "draw", slot.id,
                         group_key=str(item.get("group") or ""),
                         mode=str(item.get("mode") or ""),
-                        free=str(item.get("free") or ""),
-                        pick=str(item.get("locked") or ""),
-                        locked=bool(item.get("locked")))
+                        free=locked_val if is_free else "",
+                        pick=locked_val,
+                        locked=bool(locked_val))
         raw = item.get("tags")
         tags = raw if isinstance(raw, list) else ([raw] if raw else [])
         for j, tag in enumerate(tags):
@@ -286,11 +291,134 @@ def detail_for_draws(db: Session, draw_ids: list[int]) -> dict[int, list[dict]]:
             if e.locked:
                 item["locked"] = e.pick
                 item["mode"] = e.mode
+            if e.free and e.free != "False":
+                item["free"] = True
         if s.empty:
             item["empty"] = True
             item["reason"] = s.reason
         out.setdefault(int(s.draw_id), []).append(item)
     return out
+
+
+_ASSIST_CACHE: dict = {"loaded": False, "map": {}}
+
+
+def _tag_assist_map() -> dict[str, str]:
+    if _ASSIST_CACHE["loaded"]:
+        return _ASSIST_CACHE["map"]
+    p = ROOT / "wai_tag_assist.json"
+    out: dict[str, str] = {}
+    if p.is_file():
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8-sig"))
+            if isinstance(raw, dict):
+                for k, v in raw.items():
+                    nk = re.sub(r"\s+", " ", str(k or "").replace("\\", "").strip().lower())
+                    if nk and v:
+                        out[nk] = str(v).strip()
+        except Exception:
+            out = {}
+    _ASSIST_CACHE["loaded"] = True
+    _ASSIST_CACHE["map"] = out
+    return out
+
+
+def _pool_kind_lookup(db: Session) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for slug, name, kind in db.execute(select(Pool.slug, Pool.name, Pool.kind)).all():
+        if kind:
+            k_str = str(kind)
+            out[k_str] = k_str
+            if name:
+                out[str(name)] = k_str
+            if slug:
+                out[str(slug)] = k_str
+    return out
+
+
+def enrich_draws(db: Session, draws: list[dict]) -> list[dict]:
+    """为抽卡结果挂载双语译名、角色立绘、画师防崩档案与性别冲突预警（纯内存 O(1) 富化，不改库表）。"""
+    if not draws:
+        return draws
+    pool_kinds = _pool_kind_lookup(db)
+    assist = _tag_assist_map()
+    for card in draws:
+        detail = card.get("detail")
+        if not isinstance(detail, list):
+            continue
+        count_str = ""
+        for it in detail:
+            if isinstance(it, dict) and it.get("slot") == "count_tags":
+                tlist = it.get("tags") or []
+                count_str = ", ".join(str(x) for x in tlist if x)
+                break
+        count_low = count_str.lower()
+        only_female = ("girl" in count_low) and ("boy" not in count_low)
+        only_male = ("boy" in count_low) and ("girl" not in count_low)
+        card_conflicts: list[dict] = []
+        for it in detail:
+            if not isinstance(it, dict) or it.get("empty") or it.get("skipped"):
+                continue
+            slot_name = str(it.get("slot") or "")
+            if slot_name in ("fixed_head", "fixed_tail", "template", "positive", "negative", "count_tags"):
+                continue
+            pool_name = str(it.get("pool") or "")
+            kind = str(it.get("kind") or pool_kinds.get(pool_name) or pool_kinds.get(slot_name) or "")
+            if kind and not it.get("kind"):
+                it["kind"] = kind
+            raw_tags = it.get("tags") or []
+            tag_list = raw_tags if isinstance(raw_tags, list) else [str(raw_tags)]
+            joined = ", ".join(str(x) for x in tag_list if x)
+            label = str(it.get("label") or "").strip()
+            # 1) 双语译名：优先已有中文 label，否则查 3.3 万本地 danbooru-cn 词表
+            has_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in label)
+            if has_cjk:
+                it["zh"] = label
+            else:
+                zh = vocab_core.lookup_zh(tag_list)
+                if zh:
+                    it["zh"] = zh
+            # 2) 画师样图与深度研判档案 / 角色冷启动立绘
+            if kind == "画师" or slot_name == "画师":
+                cand = label or (tag_list[0] if tag_list else "")
+                prof = sem_core.artist_profile(cand)
+                if prof:
+                    if prof.get("thumb_url"):
+                        it["thumb_url"] = prof["thumb_url"]
+                    it["artist_info"] = prof
+                    if not it.get("zh") and (prof.get("alias_cn") or prof.get("genre")):
+                        it["zh"] = " · ".join(x for x in (prof.get("alias_cn"), prof.get("genre")) if x)
+            elif kind == "角色" or slot_name == "角色":
+                if joined and char_thumbs.has_thumb(joined):
+                    it["thumb_url"] = "/api/semantics/character-thumb?name=" + quote(joined, safe="")
+                # 3) 角色性别与面板 count_tags 防撞车校验
+                dropped = " ".join(str(x) for x in (it.get("dropped_count_tags") or [])).lower()
+                hay = f"{joined} {dropped}".lower()
+                assist_hit = ""
+                for part in joined.split(","):
+                    nk = re.sub(r"\s+", " ", part.replace("\\", "").strip().lower())
+                    if nk in assist:
+                        assist_hit = assist[nk]
+                        break
+                if assist_hit:
+                    it["assist_tags"] = assist_hit
+                is_male_char = bool(re.search(r"\b(?:\d*boys?|male(?:[ _]focus)?)\b", f"{hay} {assist_hit.lower()}"))
+                is_female_char = bool(re.search(r"\b(?:\d*girls?|female(?:[ _]focus)?)\b", f"{hay} {assist_hit.lower()}"))
+                if only_female and is_male_char and not is_female_char:
+                    cf = {"expected_gender": "male", "current_count": count_str,
+                          "role": label or joined, "assist_tags": assist_hit,
+                          "message": f"抽中男性角色「{label or joined}」，与当前人数 {count_str} 冲突"}
+                    it["conflict"] = cf
+                    card_conflicts.append(cf)
+                elif only_male and is_female_char and not is_male_char:
+                    cf = {"expected_gender": "female", "current_count": count_str,
+                          "role": label or joined, "assist_tags": assist_hit,
+                          "message": f"抽中女性角色「{label or joined}」，与当前人数 {count_str} 冲突"}
+                    it["conflict"] = cf
+                    card_conflicts.append(cf)
+        if card_conflicts:
+            card["conflicts"] = card_conflicts
+    return draws
 
 
 # ---------------- 抽卡 ----------------
@@ -473,6 +601,7 @@ def create_session(db: Session, params: dict) -> dict:
         warnings.append("本次没有抽到内容的槽位：" + "、".join(empty_slots) +
                         "（原因见卡片里的 ⚠ 标记）")
 
+    enrich_draws(db, rows)
     return {"session_id": session.id, "seed": seed, "recipe": recipe_def,
             "profile": profile, "pool_count": len(selected),
             "filter": filter_spec, "warnings": warnings, "draws": rows}
@@ -500,9 +629,10 @@ def list_draws(db: Session, *, session_id: int | None = None,
         stmt = stmt.where(Draw.session_id == session_id).order_by(Draw.idx)
     rows = db.scalars(stmt).all()
     details = detail_for_draws(db, [d.id for d in rows])
-    return [{"id": d.id, "session_id": d.session_id, "idx": d.idx, "seed": d.seed,
-             "prompt": d.prompt, "negative": d.negative,
-             "detail": details.get(d.id, [])} for d in rows]
+    out = [{"id": d.id, "session_id": d.session_id, "idx": d.idx, "seed": d.seed,
+            "prompt": d.prompt, "negative": d.negative,
+            "detail": details.get(d.id, [])} for d in rows]
+    return enrich_draws(db, out)
 
 
 def draw_states(db: Session, draw_ids: list[int]) -> list[dict]:

@@ -1095,6 +1095,54 @@ const cases = [
     assert.deepEqual(unknown, [], `data-suggest 指向了不存在的 provider：${unknown.join(', ')}`);
     assert.ok(used.size >= 8, `挂上补全的输入框只有 ${used.size} 类，是不是把属性删了`);
   }],
+
+  ['抽卡富语义提取与背景置尾：extractDrawRich + bgTail 词序开关', () => {
+    const p = W.makePerson(1, 'female');
+    p.slots.role = { kind: '角色', mode: 'locked', pick: '明日奈', tags: 'asuna (sao)' };
+    const scene = W.makeScene();
+    scene.background = { kind: '背景', mode: 'locked', pick: '教室', tags: 'classroom' };
+    assert.equal(W.assemblyToDefinition({ people: [p], scene }).bg_tail, undefined,
+      '不传 bgTail 时保持原有定义形状');
+    assert.equal(W.assemblyToDefinition({ people: [p], scene }, { bgTail: true }).bg_tail, true,
+      '开启 bgTail 时向后端透传置尾标记');
+
+    const rich = W.extractDrawRich([
+      { slot: 'fixed_head', tags: ['masterpiece'] },
+      { slot: 'count_tags', tags: ['1girl'] },
+      { slot: '角色', pool: 'zh_TW:zh_TW', kind: '角色', label: '明日奈',
+        zh: '明日奈', tags: ['asuna (sao)'], thumb_url: '/api/semantics/character-thumb?name=asuna' },
+      { slot: '画师', pool: 'gallery:artists', kind: '画师', label: 'oda non',
+        tags: ['oda non'], thumb_url: '/api/semantics/thumb?index=595',
+        artist_info: { name: 'oda non', weight: '0.6 - 0.8', tips: '过拟合风险高' } },
+      { slot: 'wc:人物-衣服', pool: 'wc:人物-衣服', kind: '服装', group: 'P1',
+        zh: '白衬衫', tags: ['white shirt'], tail_placed: false },
+      { slot: '服装', free: true, group: 'P2', tags: ['blue suit'] },
+    ]);
+    assert.equal(rich.items.length, 4, '内部固定段与 count_tags 不进入业务词条');
+    assert.equal(rich.roleMedia?.thumbUrl, '/api/semantics/character-thumb?name=asuna');
+    assert.equal(rich.artistMedia?.artistInfo?.weight, '0.6 - 0.8');
+    assert.equal(rich.items[2].asmKey, 'outfit', '服装类池应准确映射回 outfit 槽位');
+    assert.equal(rich.items[3].kind, '服装', '无 kind 自由词槽应保留真实 Pool.kind（不能错写展示名衣着）');
+    assert.equal(rich.items[3].personIdx, 1, 'P2 意群应准确解析为第 2 个人物索引 personIdx=1');
+  }],
+
+  ['三种抽卡意图透镜接线：灵感横评 / 画风暗房 / 服装试衣间 + 双向锁回 + 浮层防裁切', () => {
+    const app = frontendSrc();
+    const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
+    for (const act of ['draw-lens', 'toggle-bgtail', 'toggle-roi', 'toggle-ref',
+      'matrix-artists', 'adopt-draw', 'slot-lock', 'slot-reroll', 'card-flip',
+      'select-draw', 'fix-gender', 'card-img-step', 'style-feel-go', 'style-pick-artist']) {
+      assert.ok(app.includes(`data-act="${act}"`), `缺少新交互动作输出：${act}`);
+    }
+    assert.match(app, /ratingStarsHtml\(im\.id, im\.rating, \{ draw: d\.id \}\)/,
+      '抽卡台结果卡必须渲染五星评分以反哺概念封面');
+    assert.match(app, /force: btn\.dataset\.force === '1'/,
+      'gen-one 必须向 submitJobs 透传 data-force');
+    assert.match(css, /\.cover-pop-host\s*\{[^}]*position:\s*fixed/,
+      '概念悬浮封面必须挂 body + fixed 定位，防止被卡片 overflow 裁切');
+    assert.match(css, /\.pico\s*\{\s*width:\s*13px;\s*height:\s*13px/,
+      '池图标 SVG 必须显式指定 13px 尺寸');
+  }],
 ];
 
 for (const [name, fn] of cases) {

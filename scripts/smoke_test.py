@@ -1021,6 +1021,35 @@ def main() -> int:
         check("模型权重已搬入项目（零下载）", embed.is_ready(),
               "缓存副本仍在（可再生）" if cached else "缓存副本已剪切移除")
 
+        print("-- 抽卡富语义载荷、背景置尾与性别冲突保护 --")
+        from backend.app.core import semantics as _sem_core
+        oda = _sem_core.artist_profile("oda non")
+        check("画师深度研判档案可用（含权重与避坑指南）",
+              bool(oda) and bool(oda.get("weight")) and bool(oda.get("thumb_url")),
+              str(oda.get("weight") if oda else None))
+        r_rich = c.post("/api/draw-sessions", json={
+            "pulls": 1, "seed": 77,
+            "definition": {
+                "fixed_head": "masterpiece",
+                "count_tags": "1girl",
+                "bg_tail": True,
+                "slots": [
+                    {"pool": "背景", "free": "white background", "group": "场景", "mode": "locked"},
+                    {"pool": "角色", "free": "male focus, trafalgar law", "group": "P1", "mode": "locked"},
+                    {"pool": "画师", "pick": "oda non", "group": "场景", "mode": "locked"},
+                ],
+            },
+        }).json()["data"]
+        d0 = r_rich["draws"][0]
+        check("bg_tail 开启时背景词排到人物与画师之后",
+              d0["prompt"].index("oda non") < d0["prompt"].index("white background"),
+              d0["prompt"])
+        check("1girl 面板撞男性角色时返回显式性别冲突预警",
+              bool(d0.get("conflicts")) and d0["conflicts"][0]["expected_gender"] == "male",
+              str(d0.get("conflicts")))
+        check("抽卡结果画师槽自动携带 artist_info 与样图地址",
+              any(it.get("artist_info") and it.get("thumb_url") for it in d0["detail"]))
+
         print("-- 清空重建与索引重建（方案 C 固定入口） --")
         reset_src = (ROOT / "scripts" / "reset_db.py").read_text(encoding="utf-8")
         rebuild_src = (ROOT / "scripts" / "rebuild_concepts.py").read_text(encoding="utf-8")

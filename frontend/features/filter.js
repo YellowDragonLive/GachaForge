@@ -223,8 +223,17 @@ export const actions = {
     await loadSemantics($('#semanticQ')?.value.trim() || '');
   },
   'semantic-pick': async (btn) => {
-    setFilterSpec(addFilter(state.form.filter, '画师', btn.dataset.v));
+    const artist = String(btn.dataset.v || '').trim();
+    if (!artist) return;
+    setFilterSpec(addFilter(state.form.filter, '画师', artist));
+    if (state.assembly && state.assembly.scene && state.assembly.scene.artist) {
+      state.assembly.scene.artist = {
+        ...state.assembly.scene.artist,
+        mode: 'locked', pick: artist, tags: artist, free: '',
+      };
+    }
     syncConceptPanel();
-    done(`已按画师过滤：${btn.dataset.v}`);
+    await renderDraw();
+    done(`已锁定画师并加入过滤：${artist}`);
   },
 };
