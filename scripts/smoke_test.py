@@ -1148,6 +1148,128 @@ def main() -> int:
         check("Alembic 基线已重做为 v2 关系模型",
               'revision = "0001_v2_relational"' in mig)
 
+        print("-- ComfyUI 底模与加载器错配护栏 & 错误提炼回归 --")
+        from backend.app.services.comfy import (
+            ComfyClient, ComfyExecutionError,
+            format_comfy_prompt_error, format_comfy_status_error,
+        )
+        real_presets = json.loads(
+            (ROOT / "backend" / "presets" / "gen_profiles.json").read_text(encoding="utf-8")
+        )
+        check("真实预设库无脏探针残留且默认首项自洽",
+              bool(real_presets)
+              and all("探针" not in str(p.get("name", "")) for p in real_presets)
+              and not (real_presets[0].get("workflow") == "sdxl_minimal.json"
+                       and "anima" in str(real_presets[0].get("checkpoint", "")).lower()),
+              str(real_presets[0] if real_presets else {}))
+
+        status_sample = {
+            "status_str": "error",
+            "completed": False,
+            "messages": [
+                ["execution_start", {"prompt_id": "x" * 120, "timestamp": 1796650652340}],
+                ["execution_cached", {"nodes": [str(i) for i in range(40)], "prompt_id": "x" * 120}],
+                ["execution_error", {
+                    "node_id": "3",
+                    "node_type": "CLIPTextEncode",
+                    "exception_message": "ERROR: clip input is invalid: None\n\nIf the clip is from a checkpoint loader node...",
+                }],
+            ],
+        }
+        err_msg = format_comfy_status_error(status_sample)
+        check("ComfyUI 历史错误提炼不被前置事件截断且含中文排障指引",
+              "CLIPTextEncode(#3)" in err_msg
+              and "clip input is invalid: None" in err_msg
+              and "纯 UNet 权重" in err_msg,
+              err_msg)
+
+        p400 = format_comfy_prompt_error(400, json.dumps({
+            "error": {"message": "Prompt outputs failed validation"},
+            "node_errors": {"1": {"class_type": "CheckpointLoaderSimple",
+                                  "errors": [{"details": "ckpt_name: 'foo.safetensors' not in []"}]}},
+        }))
+        check("ComfyUI 400 node_errors 提炼可读节点详情",
+              "CheckpointLoaderSimple" in p400 and "foo.safetensors" in p400, p400)
+
+        cc = ComfyClient()
+        unets_mock = ["waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors"]
+        ckpts_mock = ["waiIllustriousSDXL_v170.safetensors",
+                      "waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors"]
+        caught_mismatch = False
+        try:
+            cc.validate_model_compat(
+                profile={"checkpoint": "waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors"},
+                workflow_name="sdxl_minimal.json",
+                unets=unets_mock, raw_checkpoints=ckpts_mock,
+            )
+        except ComfyExecutionError as exc:
+            caught_mismatch = "纯 UNet 权重" in str(exc)
+        check("纯 UNet 底模误配 SDXL 工作流在提交前即被拦截", caught_mismatch)
+
+        ok_pairs = True
+        try:
+            cc.validate_model_compat(
+                profile={"checkpoint": "waiIllustriousSDXL_v170.safetensors"},
+                workflow_name="sdxl_minimal.json",
+                unets=unets_mock, raw_checkpoints=ckpts_mock,
+            )
+            cc.validate_model_compat(
+                profile={"checkpoint": "waiANIMA_v10Base10_learned_int8mixed_rowwise.safetensors"},
+                workflow_name="anima.json",
+                unets=unets_mock, raw_checkpoints=ckpts_mock,
+            )
+        except Exception:
+            ok_pairs = False
+        check("合法 SDXL / Anima 底模与工作流组合正常放行", ok_pairs)
+
+        # 端到端验证 Worker 捕获 ComfyExecutionError 时：零退避直达 dead、retry_count=0、SSE 双字段齐备
+        from unittest.mock import patch
+        from backend.app.db import SessionLocal as _SL
+        from backend.app.models import Draw as _Draw, DrawSession as _DS, GenerationJob as _GJ
+        from backend.app.worker import GenerationWorker, bus as _bus
+        _sub_q = _bus.subscribe()
+        try:
+            _wdb = _SL()
+            try:
+                _ds = _DS(pulls=1, count=1, workflow_version="sdxl_minimal.json")
+                _wdb.add(_ds)
+                _wdb.flush()
+                _dr = _Draw(session_id=_ds.id, idx=1, prompt="1girl", negative="bad")
+                _wdb.add(_dr)
+                _wdb.flush()
+                _ej = _GJ(draw_id=_dr.id, status="queued",
+                          idempotency_key="smoke-exec-err-e2e")
+                _wdb.add(_ej)
+                _wdb.commit()
+                _ej_id = _ej.id
+            finally:
+                _wdb.close()
+            while not _sub_q.empty():
+                _sub_q.get_nowait()
+            with patch.object(ComfyClient, "validate_model_compat",
+                              side_effect=ComfyExecutionError("模拟底模与加载器错配")):
+                GenerationWorker()._process(_ej_id)
+            _wdb2 = _SL()
+            try:
+                _after = _wdb2.get(_GJ, _ej_id)
+                _evts = []
+                while not _sub_q.empty():
+                    _evts.append(_sub_q.get_nowait())
+                _dead_ev = next((e for e in reversed(_evts)
+                                 if e.get("job_id") == _ej_id and e.get("status") == "dead"), {})
+                check("Worker 确定性错误零重试直达 dead 且 SSE 含双错误字段",
+                      _after is not None
+                      and _after.status == "dead"
+                      and _after.retry_count == 0
+                      and _after.finished_at is not None
+                      and "模拟底模与加载器错配" in (_dead_ev.get("error") or "")
+                      and _dead_ev.get("error") == _dead_ev.get("error_message"),
+                      str(_dead_ev))
+            finally:
+                _wdb2.close()
+        finally:
+            _bus.unsubscribe(_sub_q)
+
     passed = sum(1 for _n, ok, _d in RESULTS if ok)
     print(f"\n== 汇总: {passed}/{len(RESULTS)} 通过 ==")
     for name, ok, detail in RESULTS:

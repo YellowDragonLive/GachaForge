@@ -161,13 +161,16 @@ function onChange(e) {
 function startStream() {
   jobStream((ev) => {
     if (!ev || !ev.job_id) return;
-    const j = state.jobs.find((x) => x.id === ev.job_id);
-    if (j) Object.assign(j, ev);
-    else state.jobs.unshift({ id: ev.job_id, draw_id: ev.draw_id ?? '-', created_at: '', ...ev });
+    const normEv = ('error' in ev && !('error_message' in ev))
+      ? { ...ev, error_message: ev.error || '' }
+      : ev;
+    const j = state.jobs.find((x) => x.id === normEv.job_id);
+    if (j) Object.assign(j, normEv);
+    else state.jobs.unshift({ id: normEv.job_id, draw_id: normEv.draw_id ?? '-', created_at: '', ...normEv });
 
-    const did = Number(ev.draw_id ?? j?.draw_id);
+    const did = Number(normEv.draw_id ?? j?.draw_id);
     if (did > 0) {
-      state.drawJobs[did] = { ...(state.drawJobs[did] || {}), ...ev };
+      state.drawJobs[did] = { ...(state.drawJobs[did] || {}), ...normEv };
       if (ev.status === 'succeeded') {
         state.covers.cache = {};
         const ids = Array.isArray(ev.image_ids) ? ev.image_ids : [];

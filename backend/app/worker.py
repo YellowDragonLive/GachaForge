@@ -23,7 +23,7 @@ from .models import Draw, EventLog, GenerationJob, JobSnapshot, ProfileParam
 from .services import draws as draw_svc
 from .services import generation as job_svc
 from .services import images as image_svc
-from .services.comfy import CancelledError, ComfyClient, ComfyError
+from .services.comfy import CancelledError, ComfyClient, ComfyError, ComfyExecutionError
 
 
 class EventBus:
@@ -107,12 +107,14 @@ class GenerationWorker(threading.Thread):
                                                  "progress": row.progress},
                                                 ensure_ascii=False)))
         db.commit()
+        err_text = row.error_message or ""
         bus.publish({"type": "job", "job_id": row.id, "draw_id": row.draw_id,
                      "status": status,
                      "progress": row.progress, "step": row.step,
                      "steps_total": row.steps_total,
                      "retry_count": row.retry_count,
-                     "error": row.error_message})
+                     "error": err_text,
+                     "error_message": err_text})
 
     def _process(self, job_id: int) -> None:
         db = SessionLocal()
@@ -162,6 +164,7 @@ class GenerationWorker(threading.Thread):
                     except Exception:
                         pass
             wf_spec = client.workflows.load(wf_name)
+            client.validate_model_compat(profile=profile, workflow_name=wf_name)
             workflow = client.build_workflow(
                 profile=profile, prompt=prompt_text, negative=negative_text,
                 seed=seed, workflow_name=wf_name, prefix=prefix, spec=wf_spec)
@@ -205,6 +208,13 @@ class GenerationWorker(threading.Thread):
         except CancelledError:
             self._set(db, row, "cancelled")
             emit("INFO", "job", f"任务 {job_id} 已取消")
+        except ComfyExecutionError as exc:
+            # 确定性的节点参数错误或底模/加载器不匹配：重试必败，不累加重试次数，直接进死信并透出完整中文诊断。
+            row.retry_count = row.retry_count or 0
+            row.error_code = "comfy_execution_error"
+            row.error_message = str(exc)[:500]
+            self._set(db, row, "dead")
+            emit("ERROR", "job", f"任务 {job_id} 配置/节点执行错误（不重试）: {str(exc)[:240]}")
         except Exception as exc:
             retries = (row.retry_count or 0) + 1
             row.retry_count = retries

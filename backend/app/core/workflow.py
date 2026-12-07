@@ -178,7 +178,12 @@ class WorkflowRegistry:
             if not isinstance(node, dict):
                 continue
             if "$CKPT" in (node.get("inputs") or {}).values():
-                return "unet" if node.get("class_type") == "UNETLoader" else "checkpoint"
+                ct = str(node.get("class_type") or "")
+                if ct == "UNETLoader":
+                    return "unet"
+                if ct in ("CheckpointLoaderSimple", "CheckpointLoader"):
+                    return "checkpoint"
+                return "custom"
         return "checkpoint"
 
     def describe(self) -> list[dict[str, Any]]:

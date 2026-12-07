@@ -1025,6 +1025,18 @@ const cases = [
     assert.equal(twoBoysAsm.people[0].gender, 'male');
     assert.equal(twoBoysAsm.people[1].gender, 'male');
   }],
+  ['SSE 失败原因直达卡片 & 默认预设透明展示契约', () => {
+    const appSrc = readFileSync(new URL('../frontend/app.js', import.meta.url), 'utf8');
+    const drawSrc = readFileSync(new URL('../frontend/views/draw.js', import.meta.url), 'utf8');
+    assert.match(appSrc, /error_message:\s*ev\.error\s*\|\|\s*''/,
+      'SSE 推入 error 字段时必须同步归一化为 error_message');
+    assert.match(drawSrc, /job\.error_message\s*\|\|\s*job\.error/,
+      '结果卡失败态必须兼容读取 error_message 与 error');
+    assert.match(drawSrc, /status:\s*'queued',\s*progress:\s*0,\s*error:\s*'',\s*error_message:\s*''/,
+      '点击重试重新排队时必须清空旧错误信息');
+    assert.match(drawSrc, /默认参数：\$\{defP\.name\}/,
+      '默认参数下拉首项应透明展示实际绑定的首个预设名与底模');
+  }],
 ];
 
 for (const [name, fn] of cases) {

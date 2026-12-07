@@ -56,6 +56,10 @@ export function drawForm() {
   const sel = (a, b) => String(a ?? '') === String(b ?? '') ? 'selected' : '';
   const profileOpts = state.profiles.map((p) =>
     `<option value="${p.id}" ${sel(p.id, f.gen_profile_id)}>${esc(p.name)} · ${esc(p.checkpoint || '未设模型')}</option>`).join('');
+  const defP = state.profiles[0];
+  const defOptText = defP
+    ? `（默认参数：${defP.name} · ${cut(defP.checkpoint || '未设模型', 24)}）`
+    : '（默认参数）';
 
   const s3dAttr = f.stage3dWide ? 'wide' : 'on';
   return `<div class="draw-shell" data-lens="${lens}" data-stage3d="${s3dAttr}">
@@ -77,7 +81,7 @@ export function drawForm() {
       ${assemblyPanelHtml()}
       <div class="field" style="margin-top:10px"><span>生成参数预设</span>
         <div class="row">
-          <select id="dProfile" style="flex:1;min-width:120px"><option value="" ${sel('', f.gen_profile_id)}>（默认参数）</option>${profileOpts}</select>
+          <select id="dProfile" style="flex:1;min-width:120px"><option value="" ${sel('', f.gen_profile_id)}>${esc(defOptText)}</option>${profileOpts}</select>
           <button class="btn small" data-act="tune-open">${state.tuning ? '收起调参' : '调参'}</button>
         </div>
         ${state.tuning ? tuningHtml() : ''}
@@ -623,9 +627,10 @@ export function drawStateHtml(d) {
       <span class="hint">正在取图…</span></div>`;
   }
   const cancelled = job.status === 'cancelled';
+  const errMsg = job.error_message || job.error || '';
   return `${previewHtml}<div class="state-row"><span class="state ${cancelled ? 'cancelled' : 'failed'}">${cancelled ? '已取消' : '失败'}</span>
     <button class="btn small" data-act="gen-one" data-id="${d.id}" data-force="1">重试</button></div>
-    ${job.error_message ? `<div class="err-text">${esc(cut(job.error_message, 200))}</div>` : ''}`;
+    ${errMsg ? `<div class="err-text">${esc(cut(errMsg, 220))}</div>` : ''}`;
 }
 
 export function updateDrawCard(id) {
@@ -918,7 +923,7 @@ export async function submitJobs(ids, opts = {}) {
   });
   list.forEach((did) => {
     state.drawJobs[did] = { ...(state.drawJobs[did] || {}),
-      draw_id: did, status: 'queued', progress: 0 };
+      draw_id: did, status: 'queued', progress: 0, error: '', error_message: '' };
   });
   if (state.view === 'draw') list.forEach(updateDrawCard);
   if (!opts.silent) {

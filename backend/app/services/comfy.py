@@ -23,8 +23,67 @@ class ComfyError(Exception):
     """ComfyUI 侧失败（网络、执行错误、超时）。"""
 
 
+class ComfyExecutionError(ComfyError):
+    """确定性的节点执行错误、模型错配或请求被拒（HTTP 4xx），重试必败，不自动重试。"""
+
+
 class CancelledError(Exception):
     """任务被用户取消。"""
+
+
+def _model_basename(name: str) -> str:
+    return str(name or "").strip().replace("\\", "/").rsplit("/", 1)[-1].lower()
+
+
+def _friendly_exec_hint(msg: str) -> str:
+    low = msg.lower()
+    if "clip input is invalid: none" in low or "does not contain a valid clip" in low:
+        return "（当前底模是纯 UNet 权重、不含内置 CLIP 编码器；请将工作流切换为 anima.json / moss.json，或改选完整 SDXL 底模）"
+    if "could not detect model type" in low:
+        return "（加载器无法识别该权重结构；请检查工作流与底模类型 SDXL vs UNet 是否匹配）"
+    return ""
+
+
+def format_comfy_status_error(status_obj: dict[str, Any] | None) -> str:
+    """从 ComfyUI /history 的 status 对象中精准提炼 execution_error，避免被前置事件挤出截断窗口。"""
+    if not isinstance(status_obj, dict):
+        return "ComfyUI 执行失败（未知状态）"
+    for item in reversed(status_obj.get("messages") or []):
+        if (isinstance(item, (list, tuple)) and len(item) >= 2
+                and item[0] == "execution_error" and isinstance(item[1], dict)):
+            err = item[1]
+            ntype = str(err.get("node_type") or "未知节点").strip()
+            nid = str(err.get("node_id") or "?").strip()
+            raw_msg = " ".join(str(err.get("exception_message") or "执行异常").split())
+            hint = _friendly_exec_hint(raw_msg)
+            return f"ComfyUI 节点 {ntype}(#{nid}) 失败: {raw_msg}{hint}"[:480]
+    return ("ComfyUI 执行失败: " + json.dumps(status_obj, ensure_ascii=False))[:480]
+
+
+def format_comfy_prompt_error(status_code: int, raw_text: str) -> str:
+    """提炼 ComfyUI POST /prompt 返回的 4xx node_errors，给出可读中文诊断。"""
+    try:
+        data = json.loads(raw_text or "{}")
+    except Exception:
+        return f"ComfyUI 拒绝任务 ({status_code}): {(raw_text or '')[:360]}"
+    if not isinstance(data, dict):
+        return f"ComfyUI 拒绝任务 ({status_code}): {str(data)[:360]}"
+    err = data.get("error") if isinstance(data.get("error"), dict) else {}
+    top_msg = str(err.get("message") or "工作流参数校验未通过").strip()
+    details: list[str] = []
+    node_errors = data.get("node_errors")
+    if isinstance(node_errors, dict):
+        for nid, ninfo in list(node_errors.items())[:3]:
+            if not isinstance(ninfo, dict):
+                continue
+            ctype = ninfo.get("class_type") or f"#{nid}"
+            for e in (ninfo.get("errors") or [])[:2]:
+                if isinstance(e, dict):
+                    emsg = str(e.get("details") or e.get("message") or "").strip()
+                    if emsg:
+                        details.append(f"{ctype}: {emsg}")
+    tail = f"（{'；'.join(details)}）" if details else ""
+    return f"ComfyUI 拒绝任务 ({status_code}): {top_msg}{tail}"[:480]
 
 
 class ComfyClient:
@@ -97,10 +156,45 @@ class ComfyClient:
             return {"checkpoints": ["waiIllustriousSDXL_v170.safetensors"], "unet": [],
                     "loras": [], "samplers": ["euler_ancestral", "euler", "dpmpp_2m"],
                     "schedulers": ["normal", "karras"], "vae": [], "clip": [], "mock": True}
-        return {"checkpoints": self.checkpoints(), "unet": self.unets(),
+        unets = self.unets()
+        unet_bases = {_model_basename(u) for u in unets if u}
+        # link_unet_models.py 会把误放在 checkpoints/ 下的纯 UNet 硬链接到 diffusion_models/；
+        # 这里从 checkpoints 候选中剔除已归属纯 UNet 的同名权重，防止 SDXL 工作流误选导致 CLIP=None。
+        ckpts = [c for c in self.checkpoints() if _model_basename(c) not in unet_bases]
+        return {"checkpoints": ckpts, "unet": unets,
                 "loras": self.loras(), "samplers": self.samplers(),
                 "schedulers": self.schedulers(), "vae": self.vaes(),
                 "clip": self.clips(), "mock": False}
+
+    def validate_model_compat(self, *, profile: dict, workflow_name: str,
+                              unets: list[str] | None = None,
+                              raw_checkpoints: list[str] | None = None) -> None:
+        """提交前校验「工作流加载器类型 ↔ 底模权重类型」是否匹配，错配时立即抛不可重试诊断。"""
+        if self.s.comfy_mock and unets is None and raw_checkpoints is None:
+            return
+        ckpt = str((profile or {}).get("checkpoint") or "").strip()
+        if not ckpt:
+            return
+        kind = self.workflows.ckpt_kind(workflow_name)
+        if kind not in ("checkpoint", "unet"):
+            return
+        unet_list = self.unets() if unets is None else unets
+        ckpt_list = self.checkpoints() if raw_checkpoints is None else raw_checkpoints
+        if not unet_list and not ckpt_list:
+            return
+        base = _model_basename(ckpt)
+        unet_bases = {_model_basename(u) for u in unet_list if u}
+        ckpt_bases = {_model_basename(c) for c in ckpt_list if c}
+        if kind == "checkpoint" and base in unet_bases:
+            raise ComfyExecutionError(
+                f"模型与工作流不匹配：「{ckpt}」是纯 UNet 权重（不含内置 CLIP/VAE），"
+                f"不能用 {workflow_name}（SDXL 加载器）运行；请切换为 anima.json / moss.json 工作流或改选完整 SDXL 底模"
+            )
+        if kind == "unet" and unet_bases and base not in unet_bases and base in ckpt_bases:
+            raise ComfyExecutionError(
+                f"模型与工作流不匹配：「{ckpt}」是完整 SDXL 底模，"
+                f"不能用 {workflow_name}（UNETLoader）运行；请将工作流切换为 sdxl_minimal.json 或改选纯 UNet 模型"
+            )
 
     # ---------- workflow ----------
     def build_workflow(self, *, profile: dict, prompt: str, negative: str,
@@ -163,7 +257,10 @@ class ComfyClient:
         r = self.http.post("/prompt", json={"prompt": workflow,
                                             "client_id": self.client_id}, timeout=20.0)
         if r.status_code >= 400:
-            raise ComfyError(f"ComfyUI 拒绝任务 ({r.status_code}): {r.text[:400]}")
+            msg = format_comfy_prompt_error(r.status_code, r.text)
+            if 400 <= r.status_code < 500:
+                raise ComfyExecutionError(msg)
+            raise ComfyError(msg)
         data = r.json()
         pid = data.get("prompt_id")
         if not pid:
@@ -236,8 +333,13 @@ class ComfyClient:
                             step, total = int(data.get("value", 0)), int(data.get("max", 0))
                             last_step = step
                             on_progress(step, total, "running")
-                        elif mtype == "execution_error":
-                            raise ComfyError(str(data.get("exception_message", "执行错误"))[:500])
+                        elif mtype == "execution_error" and data.get("prompt_id", prompt_id) == prompt_id:
+                            ntype = str(data.get("node_type") or "未知节点").strip()
+                            nid = str(data.get("node_id") or "?").strip()
+                            raw_msg = " ".join(str(data.get("exception_message") or "执行错误").split())
+                            raise ComfyExecutionError(
+                                f"ComfyUI 节点 {ntype}(#{nid}) 失败: {raw_msg}{_friendly_exec_hint(raw_msg)}"[:480]
+                            )
                         elif mtype == "executed":
                             on_progress(last_step, last_step or 1, "finishing")
                     except TimeoutError:
@@ -250,9 +352,7 @@ class ComfyClient:
                 if record:
                     status = (record.get("status") or {}).get("status_str", "")
                     if status == "error":
-                        raise ComfyError("ComfyUI 执行失败: " +
-                                         json.dumps(record.get("status", {}),
-                                                    ensure_ascii=False)[:400])
+                        raise ComfyExecutionError(format_comfy_status_error(record.get("status")))
                     infos = self._images_from_history(record, result_nodes)
                     if infos:
                         on_progress(100, 100, "saving")
