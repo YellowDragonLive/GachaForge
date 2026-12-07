@@ -132,9 +132,11 @@ def main() -> int:
             {"pool": hair["pool"], "count": 1, "pick": hair["label"]},
         ],
     }
+    profiles = c.get("/api/gen-profiles") or []
+    default_pid = profiles[0]["id"] if profiles else None
     sess = c.post("/api/draw-sessions", {
         "definition": definition, "pulls": 1, "count": 1,
-        "seed": args.seed, "gen_profile_id": 1,
+        "seed": args.seed, "gen_profile_id": default_pid,
     })
     draw = sess["draws"][0]
     prompt = str(draw.get("prompt") or "")
@@ -171,10 +173,10 @@ def main() -> int:
     step(4, total, "prompt 核对通过：人数 1 次、两个锁定 tag 都在")
 
     # ---- 5. 提交生成任务 ----
-    c.post("/api/jobs", {"draw_ids": [draw["id"]], "gen_profile_id": 1})
-    print(f"[5/{total}] 已提交生成任务，等 ComfyUI 出图（上限 {args.wait}s）…")
+    c.post("/api/jobs", {"draw_ids": [draw["id"]], "gen_profile_id": default_pid})
+    print(f"[5/{total}] 已提交生成任务（profile=#{default_pid}），等 ComfyUI 出图（上限 {args.wait}s）…")
 
-    # ---- 6. 轮询到 succeeded / failed ----
+    # ---- 6. 轮询到 succeeded / failed / dead ----
     last = ""
     job: dict | None = None
     images: list = []
@@ -188,8 +190,8 @@ def main() -> int:
             if line != last:
                 print(f"        {line}  ({int(time.time() - t0)}s)")
                 last = line
-            if job.get("status") == "failed":
-                print(f"✗ 生成失败：{job.get('error_code')} {job.get('error_message')}")
+            if job.get("status") in ("failed", "dead", "cancelled"):
+                print(f"✗ 生成失败({job.get('status')})：{job.get('error_code')} {job.get('error_message')}")
                 return 1
         if images:
             break
