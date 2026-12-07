@@ -1,5 +1,5 @@
-// 按需悬浮封面 / 画师样图浮层 / 状态栏立绘。
-// 三件事的共同原则：图按需请求、按 key 缓存、列表里一张都不铺——
+// 按需悬浮封面 / 画师样图浮层。
+// 两件事的共同原则：图按需请求、按 key 缓存、列表里一张都不铺——
 // 抽象概念先给文字，鼠标悬停才浮出一张代表图。
 
 import { api } from '../api.js';
@@ -148,87 +148,4 @@ export function onThumbOut(e) {
   const el = e.target.closest ? e.target.closest('[data-thumb-url]') : null;
   if (!el || (e.relatedTarget && el.contains(e.relatedTarget))) return;
   hideThumbPop();
-}
-
-// ---------------- 状态栏立绘：常驻一张，按概念 key 缓存 ----------------
-// 和 hover 浮层不同：立绘是状态栏的一部分，必须一直在，才能和右栏出的图并排比对。
-// 取图优先级是用户定的硬规则：人工专门挑选过的图（角色参考图 / 画师样图）永远优先，
-// 抽卡随机生成的概念封面向后。前者是人为挑过的「这个角色该长什么样」，质量有保证；
-// 后者只是随机结果，不能盖过人工挑选。靠这一点也能直接拿出的图去对照参考图。
-const CHAR_THUMB = '/api/semantics/character-thumb?name=';
-
-/** 冷启动缩略图是否存在：用 Image 预载，404 就当没有，绝不往 DOM 塞坏图。 */
-function loadCharThumb(key) {
-  const cacheKey = `char:${key}`;
-  if (cacheKey in state.portraits) return Promise.resolve(state.portraits[cacheKey]);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      // 只记 URL，图本身交给下面的 <img loading=lazy> 复用浏览器缓存。
-      const hit = { key, found: true, image: { url: CHAR_THUMB + encodeURIComponent(key) } };
-      state.portraits[cacheKey] = hit;
-      resolve(hit);
-    };
-    img.onerror = () => {
-      state.portraits[cacheKey] = null;   // 缓存「没有」，别对每个角色反复试
-      resolve(null);
-    };
-    img.src = CHAR_THUMB + encodeURIComponent(key);
-  });
-}
-
-export async function loadPortrait(el) {
-  if (!el || el.dataset.loaded === '1') return;
-  const keys = String(el.dataset.portrait || '').split(',').filter(Boolean);
-  el.dataset.loaded = '1';
-  if (!keys.length) return;
-  // 第一轮：人工专门挑选的图优先 —— 外部角色参考图（画师样图同理，走 hover 直接挂）。
-  for (const key of keys) {
-    const c = await loadCharThumb(key);
-    if (c) {
-      paintPortrait(el, c);
-      return;
-    }
-  }
-  // 第二轮：没有人工挑选的图，才回退到抽卡真实出过的概念封面。
-  for (const key of keys) {
-    if (!(key in state.portraits)) {
-      try {
-        state.portraits[key] = await api.get('/api/concepts/cover?'
-          + new URLSearchParams({ key }));
-      } catch (_) {
-        state.portraits[key] = { key, found: false, image: null };
-      }
-    }
-    const c = state.portraits[key];
-    if (c && c.found && c.image && c.image.url) {
-      paintPortrait(el, c);
-      return;
-    }
-  }
-  el.dataset.miss = '1';   // 既没有人工参考图也没出过图：留着占位等生成
-}
-
-export function paintPortrait(el, cover) {
-  if (!el || !el.isConnected) return;
-  el.classList.add('has-img');
-  if (el.parentElement) el.parentElement.classList.add('has-art');
-  // 立绘铺在小人底下当底图：虚线轮廓叠在照片上，还是能一眼看出哪块是什么。
-  el.innerHTML = `<img src="${esc(cover.image.url)}" alt="${esc(el.dataset.title || '角色立绘')}"
-      loading="lazy"><span class="doll-cap">立绘</span>`;
-}
-
-export async function loadPortraits(root = view) {
-  const els = [...root.querySelectorAll('.doll-art[data-portrait]')];
-  await Promise.all(els.map((el) => loadPortrait(el).catch(() => {})));
-}
-
-/** 出了新图就重置立绘：同一个角色刚生成的图，可能正是它该显示的那张。 */
-export function resetPortraits() {
-  state.portraits = {};
-  document.querySelectorAll('.doll-art[data-portrait]').forEach((el) => {
-    delete el.dataset.loaded;
-    delete el.dataset.miss;
-  });
-  loadPortraits().catch(() => {});
 }

@@ -8,7 +8,7 @@
 
 import { cut, esc } from '../detail.js';
 import { state } from '../store.js';
-import { DOLL_PARTS, personTitle, portraitKeys } from '../widgets.js';
+import { PERSON_SLOTS, personTitle, portraitKeys } from '../widgets.js';
 import {
   DEFAULT_CAMERA,
   compileWorkspaceToStageSpec,
@@ -132,7 +132,7 @@ export function buildStage3dPanelHtml(deps = {}) {
     ${conflictsListHtml(spec.conflicts)}
   </div>`;
 
-  const partLabel = (k) => (DOLL_PARTS.find((d) => d.key === k) || {}).label || k;
+  const partLabel = (k) => (PERSON_SLOTS.find((d) => d.key === k) || {}).label || k;
 
   const workbenchHtml = focusPerson
     ? `<div class="s3d-workbench">
@@ -180,8 +180,6 @@ export function buildStage3dPanelHtml(deps = {}) {
       <div class="s3d-view-ops">
         <button type="button" class="s3d-icon-btn${f.stage3dWide ? ' on' : ''}" data-act="s3d-wide"
           title="展开/收起宽屏摄影棚视口">${f.stage3dWide ? '窄栏' : '宽屏'}</button>
-        <button type="button" class="s3d-icon-btn" data-act="s3d-toggle"
-          title="切换为经典 2D 表格纸娃娃视图">2D 表</button>
       </div>
     </div>
 

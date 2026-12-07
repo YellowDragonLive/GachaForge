@@ -35,13 +35,6 @@ def load_rules(path: Path | str | None = None) -> dict:
     return data
 
 
-def rule_for_pool(rules: dict, slug: str) -> dict | None:
-    for rule in rules.get("pools") or []:
-        if str(rule.get("pool") or "") == str(slug):
-            return rule
-    return None
-
-
 def _compile(pattern: str):
     try:
         return re.compile(pattern, re.I)

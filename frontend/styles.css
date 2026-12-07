@@ -41,32 +41,22 @@ nav button.active { background: var(--primary-soft); color: var(--primary); }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .row > label { color: var(--muted); min-width: 62px; }
 .grid-2 { display: grid; grid-template-columns: 360px 1fr; gap: 14px; align-items: start; }
-.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-@media (max-width: 900px) { .grid-2, .grid-3 { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .grid-2 { grid-template-columns: 1fr; } }
 
-/* ---- 抽卡台左右排布：设置常驻左侧，结果优先占右栏首屏 ---- */
-.draw-shell { display: grid; grid-template-columns: 336px minmax(0, 1fr);
+/* ---- 抽卡台左右排布：3D 空间摄影棚常驻左侧，结果透镜占右栏首屏 ---- */
+.draw-shell { display: grid; grid-template-columns: 468px minmax(0, 1fr);
   gap: 16px; align-items: start; }
+.draw-shell[data-stage3d="wide"] { grid-template-columns: 588px minmax(0, 1fr); }
 .draw-side { position: sticky; top: 70px; max-height: calc(100vh - 88px);
   overflow: auto; }
 .draw-main { min-width: 0; }
 .draw-main .cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .draw-main > .panel-head { margin: 4px 0 12px; }
 
-/* 过滤面板：三种输入方式（池/tag、概念图、自然语言）共用一块，避免设置与探索脱节 */
-.filter-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
-.filter-tabs .chip { font-size: 11px; }
-.concept-wall.tight { grid-template-columns: 1fr; max-height: 300px;
-  overflow: auto; margin-top: 8px; padding-right: 2px; }
-.draw-side .semantic-bar input, .draw-side .concept-bar input { flex: 1 1 100%; min-width: 0; }
 /* 参数预设就地调参：抽屉长在设置栏里，保存即应用，不用跳设置页 */
 .tune-box { margin-top: 10px; padding: 10px; border: 1px dashed var(--line);
   border-radius: 8px; background: var(--surface-2); }
 .tune-box .field { min-width: 0; }
-@media (max-width: 1080px) {
-  .draw-shell { grid-template-columns: 1fr; }
-  .draw-side { position: static; max-height: none; overflow: visible; }
-}
 
 input[type=text], input[type=number], select, textarea {
   width: 100%; padding: 8px 10px; border: 1px solid var(--line);
@@ -98,7 +88,6 @@ textarea { resize: vertical; min-height: 76px; font-family: ui-monospace, Consol
 .card textarea { min-height: 92px; font-size: 12px; }
 .card .tags { margin-top: 8px; max-height: 76px; overflow: auto; }
 /* 结果卡：状态与图内联在卡片里，抽完不必跳任务队列 / 画廊 */
-.draw-card { display: flex; flex-direction: column; gap: 8px; }
 .card-state { border: 1px dashed var(--line); border-radius: 8px; padding: 8px; }
 .state-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .shot-img { width: 100%; max-height: 340px; object-fit: contain; display: block;
@@ -150,18 +139,10 @@ tr:hover td { background: var(--surface-2); }
 .hint { color: var(--muted); font-size: 12px; }
 .err-text { color: var(--err); font-size: 12px; word-break: break-all; }
 
-/* ---- 点选控件：过滤构造器 / 槽位表 / LoRA 行 ---- */
+/* ---- 点选控件：槽位表 / LoRA 行 ---- */
 .picker { background: var(--surface-2); border: 1px solid var(--line);
   border-radius: 8px; padding: 10px; }
 .picker > span:first-child { font-weight: 600; color: var(--text); }
-.hot-tags, .filter-chips { display: flex; flex-wrap: wrap; align-items: center;
-  gap: 3px; margin-top: 7px; }
-.filter-chips { min-height: 26px; border-top: 1px dashed var(--line); padding-top: 7px; }
-.chip.removable { display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 5px 3px 9px; font-size: 11px; }
-.chip-x { border: 0; background: transparent; color: inherit; font-size: 14px;
-  line-height: 1; padding: 0 3px; border-radius: 4px; opacity: .7; }
-.chip-x:hover { opacity: 1; background: rgba(0,0,0,.08); }
 button.chip.hot { border: 1px solid var(--line); background: var(--surface);
   color: var(--text); cursor: pointer; font-size: 11px; padding: 3px 9px; }
 button.chip.hot:hover { border-color: var(--primary); color: var(--primary);
@@ -193,30 +174,8 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 12px; }
 .kv > span:nth-child(odd) { color: var(--muted); }
 
-/* ---- 通用概念卡片：文字为主，图片只在 hover / focus 时按需浮出一张 ---- */
-.concept-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px; margin-top: 10px; }
-.concept-card { min-width: 0; position: relative; }
-.concept-hit { display: block; width: 100%; padding: 0; border: 1px solid var(--line);
-  border-radius: var(--radius); background: var(--surface); color: var(--text);
-  cursor: pointer; text-align: left; overflow: hidden; }
-.concept-hit:hover { border-color: var(--primary); }
-.concept-hit:disabled { cursor: default; opacity: .75; }
-.concept-card.picked .concept-hit { border-color: var(--primary);
-  box-shadow: inset 0 0 0 2px var(--primary-soft); }
-.concept-fig { display: flex; align-items: center; justify-content: center; height: 46px;
-  background: var(--surface-2); color: var(--primary); font-size: 20px; font-weight: 600; }
+/* ---- 概念代表图悬浮浮层与底部概念条 ---- */
 .concept-nopic { margin: auto; color: var(--muted); font-size: 11px; }
-.concept-meta { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px 6px; }
-.concept-name { font-size: 12px; font-weight: 600; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-.concept-kind { font-size: 11px; color: var(--primary); }
-.concept-count { font-size: 11px; color: var(--muted); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-.concept-open { display: block; padding: 4px 9px 8px; font-size: 11px;
-  color: var(--primary); text-decoration: none; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
-.concept-open:hover { text-decoration: underline; }
 .cover-pop-host { position: fixed; z-index: 65; pointer-events: none; }
 .cover-pop-host[hidden] { display: none; }
 .cover-pop { width: 220px; display: flex; flex-direction: column; padding: 6px;
@@ -229,15 +188,10 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .concept-strip { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
 .strip-chip { position: relative; font-size: 11px; padding: 3px 8px;
   border: 1px solid var(--line); border-radius: 999px;
-  background: var(--surface-2); color: var(--text); cursor: help; }
-.strip-chip .cover-pop { left: 0; top: calc(100% + 8px); }
-.chip.hot.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+  background: var(--surface-2); color: var(--text); cursor: pointer; }
+.strip-chip:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 .chip.small { font-size: 11px; padding: 3px 7px; cursor: pointer; }
 .chip.small.on { border-color: var(--primary); color: var(--primary); }
-.semantic-bar, .concept-bar { display: flex; gap: 8px; align-items: center;
-  flex-wrap: wrap; margin-top: 8px; }
-.semantic-bar input { flex: 1; min-width: 220px; }
-.concept-empty { display: block; padding: 12px 0; }
 
 /* ---- 概念详情页：首屏最多 50 张 ---- */
 .concept-detail .row { gap: 8px; align-items: center; margin: 8px 0 12px; }
@@ -250,34 +204,12 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .tile-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tile-bar { display: flex; gap: 6px; padding: 6px; }
 
-/* ---- 装配面板：场景 / 人物。三态靠边框区分：虚线随机、实线锁定、淡色关闭 ---- */
-.asm { margin-top: 2px; }
-.asm-tabs { display: flex; gap: 3px; background: var(--surface-2);
-  padding: 3px; border-radius: 9px; margin-bottom: 10px; }
-.asm-tab { flex: 1; border: 0; background: transparent; color: var(--muted);
-  padding: 6px 8px; border-radius: 7px; font-size: 12px; }
-.asm-tab:hover { color: var(--text); }
-.asm-tab.on { background: var(--surface); color: var(--primary);
-  box-shadow: var(--shadow); font-weight: 500; }
-
-.asm-card { border: 1px solid var(--line); border-radius: 10px;
-  padding: 9px 10px 10px; margin-bottom: 8px; background: var(--surface); }
-.asm-card.picking { border-color: var(--primary); }
-.asm-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-.asm-card-head b { font-size: 12.5px; font-weight: 500; }
+/* ---- 装配选词舱与性别/图鉴公用控件 ---- */
 .asm-gender { display: inline-flex; gap: 2px; }
 .asm-gender button { border: 1px solid var(--line); background: var(--surface);
   color: var(--muted); font-size: 11px; padding: 1px 6px; border-radius: 6px; }
 .asm-gender button.on { border-color: var(--primary); color: var(--primary);
   background: var(--primary-soft); }
-.asm-card-ops { display: inline-flex; gap: 2px; margin-left: auto; }
-.asm-card-ops button { border: 0; background: transparent; color: var(--muted);
-  font-size: 11px; padding: 1px 5px; border-radius: 5px; }
-.asm-card-ops button:hover { background: var(--surface-2); color: var(--err); }
-
-.asm-add { width: 100%; border: 1px dashed var(--line); background: transparent;
-  color: var(--muted); padding: 7px; border-radius: 8px; font-size: 12px; }
-.asm-add:hover { border-color: var(--primary); color: var(--primary); }
 
 .asm-picker { margin-top: 9px; padding: 9px; border-radius: 8px;
   background: var(--surface-2); border: 1px solid var(--line); }
@@ -366,162 +298,7 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .asm-group:hover { color: var(--primary); background: var(--primary-soft);
   border-left-color: var(--primary); }
 
-.asm-alternate { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
-.asm-alternate > summary { color: var(--muted); font-size: 12px; cursor: pointer; }
-.asm-alternate > summary:hover { color: var(--primary); }
-
-/* ---- 游戏化：人物状态栏（虚线小人 + 部位格）---- */
-/* 左栏加宽到 392px：部位格两列 + 中间小人，336px 会挤成一列。 */
-.draw-shell { grid-template-columns: 392px minmax(0, 1fr); }
-
-.char-sheet { border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
-  padding: 8px 9px 9px; margin-bottom: 8px; box-shadow: var(--shadow); }
-.char-sheet.picking { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
-.char-head { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
-.char-idx { font: 600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff;
-  background: var(--primary); padding: 4px 5px; border-radius: 4px; letter-spacing: .5px;
-  flex: none; }
-.char-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* 部位版面：角色条在头顶，发型/表情贴着头，衣着/装备贴着身体，动作横在脚下。
-   名字与顺序就是「物品(prompt) → 人物部位」的对应关系，靠位置说话，不靠文字解释。 */
-.char-body { display: grid; gap: 6px;
-  grid-template-columns: minmax(0, 1fr) 106px minmax(0, 1fr);
-  grid-template-areas:
-    "role   role  role"
-    "hair   doll  face"
-    "outfit doll  gear"
-    "action action action"; }
-.char-body > .doll { grid-area: doll; }
-.char-body > .part[data-key="role"] { grid-area: role; }
-.char-body > .part[data-key="hair"] { grid-area: hair; }
-.char-body > .part[data-key="face"] { grid-area: face; }
-.char-body > .part[data-key="outfit"] { grid-area: outfit; }
-.char-body > .part[data-key="gear"] { grid-area: gear; }
-.char-body > .part[data-key="action"] { grid-area: action; }
-
-.part { position: relative; display: flex; flex-direction: column; justify-content: center;
-  gap: 1px; min-height: 46px; padding: 5px 8px; border-radius: 8px; min-width: 0;
-  border: 1px dashed var(--line); background: var(--surface); text-align: left; color: var(--text); }
-.part:hover { border-color: var(--primary); }
-.part-k { display: flex; align-items: center; gap: 4px; font-size: 10.5px; color: var(--muted);
-  white-space: nowrap; }
-.part-v { font-size: 11.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-  white-space: nowrap; }
-.part.m-locked { border: 1.5px solid var(--primary); background: var(--primary-soft); }
-.part.m-locked .part-k { color: var(--primary); }
-.part.m-locked .part-v { font-weight: 500; }
-.part.m-random .part-v { color: var(--muted); }
-/* 随机范围：'随机 · 人物-动作'。池名比「随机」深一点——状态是灰的，范围是定过的。
-   窄格靠 ellipsis 收，全名在 title 里；绝不因为放不下就把池名藏起来。 */
-.part-pool { font-style: normal; margin-left: 3px; font-size: 10px; color: var(--text); opacity: .72; }
-.part-pool::before { content: '·'; margin-right: 3px; opacity: .6; }
-.part.m-off { opacity: .5; }
-.part.open { border-style: solid; border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--primary-soft); }
-/* 角色条：横过来当铭牌，和下面六个部位格区分开 */
-.part.side-role { flex-direction: row; align-items: center; gap: 8px; min-height: 0;
-  padding: 4px 9px; }
-.part.side-role .part-k { min-width: 34px; flex: none; }
-.part.side-role .part-v { flex: 1; font-size: 12px; }
-/* 连到小人身上的虚线：左列向右、右列向左，一眼看出这一格管哪块 */
-.part.side-l::after, .part.side-r::after { content: ''; position: absolute; top: 50%;
-  width: 6px; border-top: 1px dashed var(--line); }
-.part.side-l::after { right: -6px; }
-.part.side-r::after { left: -6px; }
-.part.m-locked.side-l::after, .part.m-locked.side-r::after { border-top-color: var(--primary); }
-
-/* 物品 ↔ 部位 双向指认：指到格子，身上对应那块亮；指到身上，格子亮。
-   纯 CSS 的 :has()，不加事件、不重绘，纯粹让人对上号。 */
-.char-body:has(.part[data-key="role"]:hover) .doll-zone { stroke: var(--primary); stroke-width: 2.4; }
-.char-body:has(.part[data-key="hair"]:hover) .doll-zone[data-key="hair"],
-.char-body:has(.part[data-key="face"]:hover) .doll-zone[data-key="face"],
-.char-body:has(.part[data-key="outfit"]:hover) .doll-zone[data-key="outfit"],
-.char-body:has(.part[data-key="gear"]:hover) .doll-zone[data-key="gear"],
-.char-body:has(.part[data-key="action"]:hover) .doll-zone[data-key="action"] {
-  stroke: var(--primary); stroke-width: 2.6; }
-.char-body:has(.doll-zone[data-key="hair"]:hover) .part[data-key="hair"],
-.char-body:has(.doll-zone[data-key="face"]:hover) .part[data-key="face"],
-.char-body:has(.doll-zone[data-key="outfit"]:hover) .part[data-key="outfit"],
-.char-body:has(.doll-zone[data-key="gear"]:hover) .part[data-key="gear"],
-.char-body:has(.doll-zone[data-key="action"]:hover) .part[data-key="action"] {
-  border-color: var(--primary); }
-.stage-grid:has(.part[data-key="background"]:hover) .doll-zone[data-key="background"],
-.stage-grid:has(.part[data-key="style"]:hover) .doll-zone[data-key="style"],
-.stage-grid:has(.part[data-key="artist"]:hover) .doll-zone[data-key="artist"],
-.stage-grid:has(.part[data-key="composition"]:hover) .doll-zone[data-key="composition"] {
-  stroke: var(--primary); stroke-width: 3; }
-.stage-grid:has(.doll-zone[data-key="background"]:hover) .part[data-key="background"],
-.stage-grid:has(.doll-zone[data-key="style"]:hover) .part[data-key="style"],
-.stage-grid:has(.doll-zone[data-key="artist"]:hover) .part[data-key="artist"],
-.stage-grid:has(.doll-zone[data-key="composition"]:hover) .part[data-key="composition"] {
-  border-color: var(--primary); }
-
-/* 虚线小人本体：三态写在身上 —— 随机虚线、锁定实线加底、关闭只留底稿 */
-.doll { position: relative; border-radius: 9px; overflow: hidden; min-height: 118px;
-  border: 1px solid var(--line);
-  background: radial-gradient(130% 90% at 50% 0%, #f8fafd, #edf1f8);
-  display: flex; align-items: center; justify-content: center; }
-.doll-svg { display: block; width: 100%; height: 100%; }
-/* 小人占满整个方框，立绘按钮垫在它下面：点图形 = 换那一格，点空白/照片 = 看历史图 */
-.doll-person .doll-svg { position: absolute; inset: 0; z-index: 1; }
-/* 线宽由 markup 上的 vector-effect 属性固定（见 widgets.js crisped()）：
-   CSS 里的 vector-effect 会被解析但不生效，实测画框放 2.2 倍时 1.1px 描边画成 2.4px。 */
-.doll-art { position: absolute; inset: 0; z-index: 0; border: 0; padding: 0;
-  background: transparent; cursor: pointer; overflow: hidden; }
-.doll-art img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%;
-  display: block; opacity: .92; }
-.doll-cap { position: absolute; left: 3px; bottom: 3px; font-size: 9px; line-height: 1.6;
-  padding: 0 4px; border-radius: 4px; background: rgba(20, 30, 60, .55); color: #fff; }
-.doll.has-art { background: #eef1f7; }
-/* 有立绘时描边要压在照片上：换成白色，否则灰线在乱背景里看不清 */
-.doll.has-art .doll-zone { stroke: rgba(255, 255, 255, .92); }
-.doll.has-art .doll-zone.m-locked { stroke: #fff; stroke-width: 2.8; }
-.doll.has-art .doll-body, .doll.has-art .doll-deco { stroke: rgba(255, 255, 255, .55); }
-/* 亮色立绘上白线会糊掉，加一层极淡的投影保证可读 */
-.doll.has-art .doll-svg { filter: drop-shadow(0 0 1px rgba(15, 22, 40, .55)); }
-.doll.is-empty { min-height: 128px; opacity: .8; }
-
-/* 底稿 = 默认的虚线人形。三个默认关闭的槽位不再另外画线，靠它保持身体完整 */
-.doll-body, .doll-base { fill: none; stroke: #bcc6d8; stroke-width: 1.5;
-  stroke-dasharray: 3 3; stroke-linejoin: round; pointer-events: none; }
-/* 画框是「引导线」不是控件：比小人再轻一档，免得抢了画面里的内容 */
-.doll-base { stroke-width: 1.1; stroke-dasharray: 4 4; stroke: #c8d1e0; }
-.doll-zone { fill: none; stroke: #8d99b3; stroke-width: 1.7; stroke-dasharray: 3 3;
-  stroke-linejoin: round; pointer-events: all; transition: stroke .15s, fill .15s; }
-.doll-zone .area { fill: transparent; }
-.doll-zone .hit { stroke: transparent; stroke-width: 13; stroke-dasharray: none; }
-.doll-zone.m-locked { stroke: var(--primary); stroke-width: 2.1; stroke-dasharray: none; }
-.doll-zone.m-locked .area { fill: var(--primary-soft); fill-opacity: .6; }
-/* 关闭的槽位不另画线，露出一层底稿即可：身体轮廓不会被抠掉一块 */
-.doll-zone.m-off { stroke: transparent; }
-.doll-zone:hover { stroke: var(--primary); stroke-width: 2.4; }
-.doll-zone:hover .area { fill: var(--primary-soft); fill-opacity: .4; }
-.doll-zone.frame { pointer-events: stroke; }
-.doll-deco { fill: none; stroke: #d3d9e6; stroke-width: 1.1; stroke-dasharray: 2 3;
-  pointer-events: none; }
-.doll-deco.thirds { stroke-dasharray: 1 4; opacity: .8; }
-.stage-svg .frame-rect { stroke-width: 3.4; }
-
-/* 场景页签：同一套「点哪儿改哪儿」，画框里点画面 = 背景，点色点 = 画风，点框 = 构图 */
-.stage-grid { display: grid; gap: 6px; grid-template-columns: 1fr 1fr;
-  grid-template-areas: "bg style" "stage stage" "artist comp"; }
-.stage-grid > .doll { grid-area: stage; min-height: 0; }
-.stage-grid > .doll .doll-svg { height: auto; }
-.stage-grid > .part[data-key="background"] { grid-area: bg; }
-.stage-grid > .part[data-key="style"] { grid-area: style; }
-.stage-grid > .part[data-key="composition"] { grid-area: comp; }
-.stage-grid > .part[data-key="artist"] { grid-area: artist; }
-
-.asm-empty { display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 8px 0 10px; }
-.asm-empty .doll { width: 116px; }
-.asm-empty .hint { margin: 0; text-align: center; }
-
 .stat-dot { width: 5px; height: 5px; border-radius: 50%; background: #c3c9d6; flex: none; }
-.part.m-locked .stat-dot { background: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
-.part.m-off .stat-dot { background: transparent; border: 1px solid #cfd5e2; }
 
 /* ---- 游戏化：任务卡（一抽 = 一张任务）---- */
 .quest { position: relative; background: var(--surface); border: 1px solid var(--line);
@@ -564,17 +341,6 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .chip.locked { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 .chip-lock { font-style: normal; font-size: 9px; padding: 0 3px; margin-right: 4px;
   border-radius: 3px; background: var(--primary); color: #fff; }
-
-@media (max-width: 1080px) {
-  .draw-shell { grid-template-columns: 1fr; }
-  .draw-side { position: static; max-height: none; overflow: visible; }
-}
-
-/* 手机上小人再窄一点，否则两侧格子只剩 70px，锁定的条目名全被截断 */
-@media (max-width: 420px) {
-  .char-body { grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr); }
-  .doll-person { min-height: 104px; }
-}
 
 /* ---------------- 快速筛选：长列表旁边那个小 input ---------------- */
 /* 一个 qf 输入框服务所有落点（LoRA / checkpoint / 卡池 / 条目预览），
@@ -629,8 +395,6 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .vocab-item:hover, .vocab-item.first { background: var(--primary-soft); }
 .vocab-en { color: var(--text); font-weight: 500; }
 .vocab-zh { color: var(--muted); font-size: 11.5px; }
-/* 手填值的格子：实线换成双虚线一点的分隔感，和「从池里点的条目」区分开 */
-.part.is-free.m-locked { border-style: dashed; box-shadow: inset 0 0 0 2px var(--surface); }
 
 .vocab-suggest[hidden] { display: none; }
 
@@ -845,9 +609,6 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 
 
 /* ================ 3D 双向空间摄影棚（顶栏天幕 + 双轨停靠 + 45° 折线引线） ================ */
-.draw-shell[data-stage3d="on"] { grid-template-columns: 468px minmax(0, 1fr); }
-.draw-shell[data-stage3d="wide"] { grid-template-columns: 588px minmax(0, 1fr); }
-
 .s3d-panel { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; }
 .s3d-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
 .s3d-cast-bar { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
@@ -1064,10 +825,10 @@ details.advanced > input, details.advanced > textarea, details.advanced > div.hi
 .s3d-extra-inputs { display: flex; flex-direction: column; gap: 4px; }
 
 @media (max-width: 1180px) {
-  .draw-shell[data-stage3d="on"], .draw-shell[data-stage3d="wide"] {
+  .draw-shell, .draw-shell[data-stage3d="wide"] {
     grid-template-columns: 1fr;
   }
-  .draw-shell[data-stage3d="on"] .draw-side, .draw-shell[data-stage3d="wide"] .draw-side {
+  .draw-side {
     position: static; max-height: none; overflow: visible;
   }
 }

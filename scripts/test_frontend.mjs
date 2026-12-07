@@ -120,10 +120,9 @@ const cases = [
     assert.match(html, /title="未找到匹配卡池"/);
     assert.match(html, /角色: astolfo/);
   }],
-  ['抽卡台接线：状态持久化 + 过滤提示 + 不再直接 join', () => {
+  ['抽卡台接线：状态持久化 + 不再直接 join', () => {
     const app = frontendSrc();
     for (const needle of [
-      // 拆模块后 import 由脚本自动生成，名字顺序不再固定：按「detail 三件套都被 import」断言
       /import \{[^}]*\besc\b[^}]*\} from '.*detail\.js'/,
       /import \{[^}]*\bcut\b[^}]*\} from '.*detail\.js'/,
       /import \{[^}]*\bslotChips\b[^}]*\} from '.*detail\.js'/,
@@ -135,63 +134,19 @@ const cases = [
       'state.warnings = data.warnings || []',
       'persistForm(state)',
       'restoreForm()',
-      'function filterHintText()',
-      'function updateFilterHint()',
     ]) {
       const ok = needle instanceof RegExp ? needle.test(app) : app.includes(needle);
       assert.ok(ok, `app.js 缺少接线：${needle}`);
     }
     assert.doesNotMatch(app, /\.tags\.join\(/, '不得再对 tags 直接调用 join');
     assert.doesNotMatch(app, /id="dPulls" value="3"/, '表单值不得写死为默认值');
-    // 持久化收口到 state.js：修掉 readDrawForm 整体替换 state.form 丢 filterMode 的 bug
     const st = readFileSync(new URL('../frontend/state.js', import.meta.url), 'utf8');
     assert.match(st, /export function persistForm/, '持久化有唯一出口');
     assert.match(st, /Object\.assign\(state\.form, saved\)/,
-      '恢复表单是逐字段合并，不是整体替换（否则 filterMode 会丢）');
+      '恢复表单是逐字段合并，不是整体替换');
     assert.match(st, /export function createState/, '状态定义集中在一处');
     assert.ok(!/state\.route|state\.currentView/.test(app),
       '视图状态只有一份 state.view，不再 currentView/route 双份');
-  }],
-  ['过滤表达式：解析 / 追加去重 / 删除', () => {
-    assert.deepEqual(W.parseFilterSpec('角色:asuna, fate'), [
-      { pool: '角色', tag: 'asuna', raw: '角色:asuna' },
-      { pool: '', tag: 'fate', raw: 'fate' },
-    ]);
-    assert.equal(W.addFilter('角色:asuna', '角色', 'fate'), '角色:asuna, 角色:fate');
-    assert.equal(W.addFilter('角色:asuna', '角色', 'ASUNA'), '角色:asuna');
-    assert.equal(W.addFilter('', '角色', 'asuna'), '角色:asuna');
-    assert.equal(W.addFilter('', '', 'fate'), 'fate');
-    assert.equal(W.addFilter('a', 'p', 'x,y'), 'a, p:x y');  // 逗号会破坏表达式，自动清理
-    assert.equal(W.removeFilter('角色:asuna, fate', 0), 'fate');
-    assert.deepEqual(W.parseFilterSpec(''), []);
-  }],
-  ['过滤条件 chips：可删除、裸关键字标黄、注入被转义', () => {
-    const html = W.filterChipsHtml('角色:asuna, fate');
-    assert.equal((html.match(/data-act="filter-del"/g) || []).length, 2);
-    assert.match(html, /data-i="0"/);
-    assert.match(html, /class="chip warn removable"/);
-    assert.match(html, /fate（全局）/);
-    assert.doesNotMatch(W.filterChipsHtml('<img>:<script>'), /<script>/);
-    assert.match(W.filterChipsHtml(''), /未设置过滤/);
-  }],
-  ['池与 tag 下拉：类别优先、脏池名跳过、选中项保留', () => {
-    const pools = [
-      { name: 'zh_TW', kind: '角色', item_count: 120 },
-      { name: 'bad:name', kind: '角色', item_count: 3 },
-      { name: 'artists', kind: '画师', item_count: 40 },
-    ];
-    const html = W.poolOptionsHtml(pools, '角色');
-    assert.match(html, /optgroup label="按类别（推荐）"/);
-    assert.match(html, /value="角色" selected/);
-    assert.match(html, /角色 · 2 池 \/ 123 条/);
-    assert.match(html, /指定卡池 · 画师/);
-    assert.doesNotMatch(html, /value="bad:name"/);
-    assert.match(W.tagOptionsHtml([{ value: 'asuna', count: 18 }], 'fate'),
-      /value="fate" selected/);
-    assert.match(W.hotTagChipsHtml([{ value: 'asuna', count: 18 },
-      { value: '亚丝娜', count: 1, source: 'label' }]), /data-v="asuna"/);
-    assert.doesNotMatch(W.hotTagChipsHtml([{ value: '亚丝娜', count: 1, source: 'label' }]),
-      /data-act="filter-hot"/);
   }],
   ['LoRA：JSON 字符串 / 脏数据 / 去重 / 权重裁剪', () => {
     assert.deepEqual(W.normalizeLoras('[{"name":"x.safetensors","weight":0.8}]'),
@@ -217,17 +172,13 @@ const cases = [
     assert.equal(g.custom, '自定义池', '枚举外的当前值要保留，否则旧配方像是配置丢了');
     assert.equal(W.poolOptionGroups([{ name: 'zh_TW', kind: '角色' }], 'zh_TW').custom, '');
   }],
-  ['接线：过滤构造器 / 槽位与 LoRA 都是数据驱动', () => {
+  ['接线：槽位与 LoRA 都是数据驱动', () => {
     const app = frontendSrc();
     for (const needle of [
-      "from './widgets.js'", 'id="dFilterPool"', 'id="dFilterTag"', 'hotTagChipsHtml(',
-      'function setFilterSpec(', 'async function loadTagOptions(', 'normalizeLoras(',
-      'await loadTagOptions()',
+      "from './widgets.js'", 'normalizeLoras(',
     ]) {
       assert.ok(app.includes(needle), `app.js 缺少接线：${needle}`);
     }
-    // 槽位 / LoRA 行已改为 Vue v-for + v-model：判据从「有拼 HTML 的函数」变成
-    // 「模板里有循环，且不再靠 data-slot / data-lora-w 回写 state」
     assert.match(app, /v-for="\(s, i\) in slots"/, '槽位行要由 v-for 渲染');
     assert.match(app, /v-model\.number="s\.count"/, '槽位条数要双向绑定，别再用 data-slot 回写');
     assert.match(app, /v-for="\(x, i\) in loras"/, 'LoRA 行要由 v-for 渲染');
@@ -236,94 +187,20 @@ const cases = [
     assert.doesNotMatch(app, /JSON\.parse\(\$\('#pLoras'\)/, 'LoRA 不再要求用户手写 JSON');
     assert.doesNotMatch(app, /槽位 JSON（pool/, '槽位 JSON 不再作为主输入');
   }],
-  ['概念卡片：脏数据归一化 / 图片 URL 白名单 / 去重', () => {
-    const rows = W.normalizeConcepts([
-      { key: 'asuna (sao)', label: 'asuna \\(sao\\)', kind: '角色', pool: '角色',
-        image_count: 5, thumbs: [{ id: 3, url: '/api/images/3/thumb' },
-          { url: 'javascript:alert(1)' }] },
-      { key: 'asuna (sao)', label: 'dup' }, null, 'bad',
-      { key: 'wai.safetensors', label: 'wai', filterable: false,
-        thumb_url: 'http://evil.example/x.png' },
-    ]);
-    assert.equal(rows.length, 2);
-    assert.equal(rows[0].thumbs.length, 1);
-    assert.equal(rows[0].thumbs[0].url, '/api/images/3/thumb');
-    assert.equal(rows[1].thumbs.length, 0, '外链图片必须被拒绝');
-    assert.equal(rows[1].filterable, false);
-  }],
-  ['概念卡片：默认零图片 / hover 按需 / 点名称进详情页', () => {
-    const html = W.conceptCardHtml({ key: 'asuna (sao)', label: 'asuna (sao)',
-      kind: '角色', pool: '角色', image_count: 5, draw_count: 9,
-      thumbs: [{ id: 3, url: '/api/images/3/thumb' },
-        { id: 4, url: '/api/images/4/thumb' }] });
-    assert.equal((html.match(/<img /g) || []).length, 0, '卡片列表不许铺任何图片');
-    assert.match(html, /data-cover-key="asuna \(sao\)"/);
-    assert.match(html, /data-act="concept-pick"/);
-    assert.match(html, /data-pool="角色"/);
-    assert.match(html, /data-v="asuna \(sao\)"/);
-    assert.match(html, /href="#\/concept\//, '概念名必须是详情页链接');
-    assert.match(html, /5 张出图 \/ 9 次抽到/);
-    assert.match(html, /按 角色 池/);
-    const injected = W.conceptCardHtml({ key: '<img src=x>', label: '"x"', pool: 'a' });
-    assert.match(injected, /&lt;img/);
-    assert.doesNotMatch(injected, /<img src=x>/);
-    const info = W.conceptCardHtml({ key: 'wai', label: 'wai', filterable: false });
-    assert.match(info, /data-act="concept-open"/);
-    assert.doesNotMatch(info, /data-act="concept-pick"/);
-  }],
-  ['概念墙：空态提示 / 跨类别 / 选中高亮 / 整墙零图片', () => {
-    assert.match(W.conceptCardsHtml([]), /先抽几次卡/);
-    const html = W.conceptCardsHtml([
-      { key: 'a', label: 'A', kind: '画师', pool: '画师',
-        thumbs: [{ url: '/api/images/1/thumb' }] },
-      { key: 'b', label: 'B', kind: '服装', pool: '服装',
-        thumbs: [{ url: '/api/images/2/thumb' }] },
-    ], { selectedKeys: ['A'] });
-    assert.equal((html.match(/class="concept-card/g) || []).length, 2);
-    assert.equal((html.match(/concept-card picked/g) || []).length, 1);
-    assert.equal((html.match(/<img /g) || []).length, 0, '一屏不许铺出上百个 img');
-    assert.match(html, /画师/);
-    assert.match(html, /服装/);
-  }],
-  ['类别切换 chip：全部 + 数据库真实类别', () => {
-    const html = W.conceptKindChipsHtml(
-      [{ kind: '画师', count: 20 }, { kind: '服装', count: 325 }], '服装');
-    assert.match(html, /data-v="服装"/);
-    assert.match(html, /class="chip hot on"/);
-    assert.match(html, /325/);
-    assert.equal((html.match(/data-act="concept-kind"/g) || []).length, 3);
-  }],
-  ['语义卡片：只留一个锚点 URL，图片不预先铺开', () => {
-    const html = W.semanticCardsHtml([{ name: 'quasarcake', core: true,
-      thumb_url: '/api/semantics/thumb?index=430',
-      reason: [{ tag: '厚涂' }, { tag: '柔和光影' }],
-      history: { image_count: 2, thumbs: [{ url: '/api/images/9/thumb' }] } }]);
-    assert.equal((html.match(/<img /g) || []).length, 0);
-    assert.match(html, /data-act="semantic-pick"/);
-    assert.match(html, /data-v="quasarcake"/);
-    assert.match(html, /data-cover-url="\/api\/semantics\/thumb\?index=430"/);
-    assert.match(html, /data-cover-count="2"/);
-    assert.match(html, /核心/);
-    assert.match(html, /厚涂 \/ 柔和光影/);
-    assert.match(html, /href="#\/concept\//);
-    assert.match(W.semanticCardsHtml([]), /输入一句想要的感觉/);
-    assert.doesNotMatch(
-      W.semanticCardsHtml([{ name: 'x', thumb_url: 'javascript:alert(1)' }]), /javascript:/);
-  }],
   ['结果卡槽位：只给概念 chip，悬浮才出图 / 去重 / 空白输入', () => {
-    const map = { 'asuna (sao)': '/api/images/9/thumb', outdoors: '/api/images/8/thumb' };
     const html = W.conceptStripHtml([
       { slot: '角色', tags: ['1girl, asuna \\(sao\\), outdoors'] },
       { slot: '角色', tags: ['asuna (sao)'] },
       { slot: '背景', tags: ['javascript:alert(1)'] },
-    ], map);
+    ]);
     assert.equal((html.match(/<img /g) || []).length, 0);
     assert.equal((html.match(/data-cover-key=/g) || []).length, 4,
       '切词去重后应得到 4 个概念 chip');
     assert.match(html, /data-cover-key="asuna \(sao\)"/);
     assert.match(html, /data-cover-key="outdoors"/);
-    assert.equal(W.conceptStripHtml([], map), '');
-    assert.equal(W.conceptStripHtml(null, null), '');
+    assert.match(html, /data-act="concept-open"/);
+    assert.equal(W.conceptStripHtml([]), '');
+    assert.equal(W.conceptStripHtml(null), '');
   }],
   ['hover 浮层：只渲染一张代表图 / 无图降级 / 外链拒绝', () => {
     const html = W.coverPopoverHtml({ key: 'asuna (sao)', found: true, image_count: 7,
@@ -357,60 +234,30 @@ const cases = [
   ['app.js 接线：按需悬浮 / 封面缓存 / 概念页路由 / 评分换封面', () => {
     const app = frontendSrc();
     for (const needle of [
-      'conceptCardsHtml(', 'conceptKindChipsHtml(', 'semanticCardsHtml(',
       'conceptStripHtml(', 'coverPopoverHtml(', 'conceptDetailHtml(',
-      'function filterPaneHtml(', 'function setFilterMode(',
-      'function loadConcepts(',
-      'function loadSemantics(', 'function syncConceptPanel()',
       'function showCover(', 'function hideCover(', 'function onCoverOver(',
       'function renderConceptPage(', "raw.startsWith('concept/')",
-      // 动作已按域搬进注册表：断言语义仍是「这个动作必须有人接」，不再绑定 switch 写法
-      /'concept-pick':/, /'semantic-pick':/, /'concept-kind':/,
-      /'concept-more':/, /'img-rate':/, /'img-fav':/,
-      '/api/concepts/wall', '/api/concepts/cover', '/api/concepts/images',
+      /'concept-open':/, /'concept-more':/, /'img-rate':/, /'img-fav':/,
+      '/api/concepts/cover', '/api/concepts/images',
       'mouseover', 'focusin', 'state.covers.cache = {}',
-      'id="conceptWall"', 'id="semanticCards"',
     ]) {
       const hit = needle instanceof RegExp ? needle.test(app) : app.includes(needle);
       assert.ok(hit, `缺少接线：${needle}`);
     }
-    assert.doesNotMatch(app, /thumbs: '2'/, '概念墙不再一次拉多张缩略图');
+    assert.doesNotMatch(app, /thumbs: '2'/, '不再一次拉多张缩略图');
   }],
-  ['缺槽位提示：类别与具体池名统一折算成 kind', () => {
-    const pools = [
-      { name: '画师图鉴', kind: '画师' },
-      { name: 'zh_TW', kind: '角色' },
-      { name: '自然景观-花卉', kind: '背景' },
-    ];
-    const recipe = { definition: { slots: [{ pool: '自然景观-花卉' }, { pool: '角色' }] } };
-    const missing = W.missingFilterSlots('画师:bowalia, 角色:asuna, fate', recipe, pools);
-    assert.deepEqual(missing.map((r) => `${r.pool}:${r.tag}`), ['画师:bowalia']);
-    // 具体池名 zh_TW 折算成「角色」kind，与配方的「角色」槽位匹配，不该再提示
-    assert.deepEqual(W.missingFilterSlots('zh_TW:asuna', recipe, pools), []);
-    assert.deepEqual(W.missingFilterSlots('画师:bowalia',
-      { definition: { slots: [{ pool: '画师' }] } }, pools), []);
-    // 不用配方 / 空表达式 / 裸关键字都不提示
-    assert.deepEqual(W.missingFilterSlots('画师:bowalia', null, pools), []);
-    assert.deepEqual(W.missingFilterSlots('', recipe, pools), []);
-    assert.deepEqual(W.missingFilterSlots('fate', recipe, pools), []);
-  }],
-  ['抽卡台布局：设置 sticky + 结果优先 + 探索并入过滤面板', () => {
+  ['抽卡台布局：3D 装配常驻 sticky + 结果透镜占右栏首屏', () => {
     const app = frontendSrc();
     const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
     for (const needle of ['class="draw-shell"', 'class="draw-side"',
-      'class="draw-main"', 'function filterPaneHtml(', 'data-act="filter-mode"',
-      'missingFilterSlots(', 'min(96vw, 1680px)']) {
+      'class="draw-main"', 'min(96vw, 1680px)']) {
       assert.ok(app.includes(needle) || css.includes(needle),
         `左右布局缺少接线：${needle}`);
     }
     assert.match(css, /\.draw-side\s*\{[^}]*position:\s*sticky/);
-    assert.match(css, /\.draw-shell\s*\{[^}]*336px/);
-    // 三种过滤入口必须在左栏设置面板内，不能再挂到右栏结果之后
-    const side = (app.match(/<aside class="draw-side">[\s\S]*?<\/aside>/) || [''])[0];
-    const main = (app.match(/<section class="draw-main">[\s\S]*?<\/section>/) || [''])[0];
-    assert.ok(side.includes('filterPaneHtml(mode)'), '过滤面板必须在设置栏内');
-    assert.ok(!main.includes('conceptPanel'), '概念探索不能再挂在结果区末尾');
-    assert.doesNotMatch(app, /conceptPanel\(\)/, '旧的全宽概念面板应已移除');
+    assert.match(css, /\.draw-shell\s*\{[^}]*468px/);
+    assert.doesNotMatch(app, /asm-alternate|filterPaneHtml|conceptPanel\(\)/,
+      '旧左栏双轨过滤抽屉与旧概念面板已彻底断舍离');
   }],
   ['结果卡内联状态：图长在卡片上，提交生图不再跳任务队列', () => {
     const app = frontendSrc();
@@ -426,23 +273,12 @@ const cases = [
     assert.ok(submit, '未找到 submitJobs');
     assert.doesNotMatch(submit, /done\([^)]*\);\s*location\.hash = '#jobs'/,
       '提交生图默认不能跳页');
-    // 只有显式 opts.gotoJobs（画廊「同参重跑」这类跨页场景）才允许跳
     assert.match(submit, /if \(opts\.gotoJobs\) location\.hash = '#jobs'/,
       '跳页必须是显式可选项');
     assert.match(app, /state\.drawImages\[did\] = ids\.map/,
       '完成事件应直接用 image_ids 上图');
     assert.match(css, /\.card-state\s*\{/, '缺少状态区样式');
     assert.match(css, /\.shot-img\s*\{/, '缺少卡片内缩略图样式');
-  }],
-  ['缺槽位可就地固定进配方：不用跳配方编辑器再手动选一遍池', () => {
-    const app = frontendSrc();
-    assert.match(app, /function missingSlots\(\)/, '缺少缺槽位判断');
-    assert.match(app, /async function addFilterToRecipe\(\)/, '缺少一键加槽位');
-    assert.match(app, /data-act="fix-recipe"/, '提示旁缺少按钮');
-    assert.match(app, /api\.put\('\/api\/recipes\/' \+ rid/, '应直接改配方');
-    assert.match(app, /def\.slots\.push\(\{ pool: m\.pool, count: 1, weight: 1, filter: m\.tag \}\)/,
-      '槽位要带上 tag 过滤，否则加进去也抽不到指定条目');
-    assert.match(app, /id="filterHintBox"/, '提示区要能随输入更新');
   }],
   ['参数预设就地调参：保存即应用，且不漏传 loras', () => {
     const app = frontendSrc();
@@ -590,7 +426,7 @@ const cases = [
     assert.match(app, /function asmGroupInputHtml\(scope, uid, label\)/, '有意群输入渲染函数');
     assert.match(app, /data-act="asm-extra"/, '有查询输入框');
     assert.match(app, /asmGroupInputHtml\('scene', 0/, '场景意群挂了输入');
-    assert.match(app, /asmGroupInputHtml\('person', p\.uid/, '每个人物卡挂了输入');
+    assert.match(app, /asmGroupInputHtml\('person', focusPerson\.uid/, '当前焦点人物挂了输入');
     assert.ok(!/function asmExtraHtml\(/.test(app), '底部全局输入已拆除');
     // 查询与结果分离：中文查询不写进 extra，只写候选的英文
     assert.match(app, /state\.vocab\.q = t\.value/, '查询词存在独立 vocab 状态');
@@ -610,15 +446,13 @@ const cases = [
   }],
   ['装配：app.js 接线与提交优先级', () => {
     const app = frontendSrc();
-    for (const needle of ['asm-tab', 'asm-add', 'asm-del', 'asm-copy', 'asm-gender',
+    for (const needle of ['asm-add', 'asm-del', 'asm-copy', 'asm-gender',
       'asm-open', 'asm-mode', 'asm-pick', 'asm-close', 'asm-pool', 'asm-q',
       'assemblyPanelHtml', 'asmLoadEntries', '/api/pools/items']) {
       assert.ok(app.includes(needle), `装配面板缺少接线：${needle}`);
     }
     assert.match(app, /const useAssembly = !assemblyIsEmpty\(state\.assembly\)/,
       '提交时必须先判断装配是否有内容');
-    assert.match(app, /recipe_id: useAssembly \? null :/, '装配优先，不能被配方覆盖');
-    assert.match(app, /filter: useAssembly \? '' :/, '装配模式下不能再叠全局过滤');
     assert.match(app, /data-scope="scene"/, '场景格与人物格要用 scope 区分');
   }],
   ['状态栏立绘：从条目的英文 tags 推概念 key，不吃中文 label', () => {
@@ -656,92 +490,18 @@ const cases = [
     assert.doesNotMatch(slotChips([{ slot: '角色', tags: ['artoria'] }]), /chip-lock/,
       '随机槽位不该出现锁标记');
   }],
-  ['任务卡与状态栏：app.js 接线', () => {
+  ['任务卡与图鉴入口：app.js 接线', () => {
     const app = frontendSrc();
     const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
-    for (const needle of ['doll-art', 'data-portrait', 'loadPortraits', 'asm-portrait',
-      'dollFigureHtml', 'sceneStageHtml', 'part-k', 'part-v',
+    for (const needle of ['data-portrait', 'asm-portrait',
       'questState', 'quest-badge', 'quest-flag', 'quest-loadout', 'quest-foot',
       'data-flag-for']) {
       assert.ok(app.includes(needle) || css.includes(needle), `缺少接线：${needle}`);
     }
-    // 徽标与描边要跟着状态走，否则卡片头尾说法不一致
     assert.match(app, /card\.dataset\.status = st\.key/,
       '状态变化时任务卡描边要同步');
-    assert.match(app, /loadPortraits\(\)\.catch/,
-      '立绘必须异步补，不能阻塞面板渲染');
-    // 立绘优先级：人工挑选的专门图（角色参考图）优先，抽卡生成封面回退；404 不塞坏图
-    const covers = readFileSync(new URL('../frontend/features/covers.js', import.meta.url), 'utf8');
-    assert.match(covers, /\/api\/semantics\/character-thumb\?name=/,
-      '立绘缺图时要能回退到角色冷启动缩略图');
-    // 限定在 loadPortrait 函数体内比：文件前面概念页也有个 cover? 调用，全局 indexOf 会命中它
-    const portraitFn = covers.slice(covers.indexOf('export async function loadPortrait'));
-    assert.ok(portraitFn.indexOf('await loadCharThumb(key)') < portraitFn.indexOf('await api.get(\'/api/concepts/cover?'),
-      '人工挑选的角色参考图必须先于抽卡封面尝试（专门图不能被随机出图盖掉）');
-    assert.match(covers, /img\.onerror/,
-      '缩略图 404 时只当没有，绝不往 DOM 塞坏图');
     assert.match(css, /\.quest\[data-status="running"\]\s*\.bar\s*>\s*i/,
       '生成中要有条纹进度条');
-  }],
-  ['线稿小人：部位槽位对齐身体、三态写在身上', () => {
-    const p = W.makePerson(7, 'female');
-    p.slots.hair = { kind: '发型', mode: 'locked', pick: 'silver hair', tags: 'silver hair' };
-    p.slots.action = { kind: '动作', mode: 'off', pick: '', tags: '' };
-    const html = W.dollFigureHtml(p.slots, { uid: 7, gender: 'female' });
-    assert.match(html, /<svg class="doll-svg"/, '必须是内联 SVG，不能是图片');
-    for (const key of ['face', 'hair', 'outfit', 'gear', 'action']) {
-      assert.ok(html.includes(`data-key="${key}"`), `缺少部位：${key}`);
-    }
-    assert.equal((html.match(/data-act="asm-open"/g) || []).length, 5,
-      '五个部位都要能点开对应那格');
-    assert.equal((html.match(/data-scope="person"/g) || []).length, 5);
-    assert.match(html, /class="doll-zone m-locked"[^>]*data-key="hair"/, '锁定要画成实线');
-    assert.match(html, /class="doll-zone m-off"[^>]*data-key="action"/, '关闭要淡出');
-    assert.match(html, /class="doll-zone m-off"[^>]*data-key="outfit"/,
-      '未打开的格子默认关闭：只留底稿身体，不画虚线部位');
-    // 打开一格（随机）才画成虚线
-    p.slots.outfit = { kind: '服装', mode: 'random', pick: '', tags: '' };
-    assert.match(W.dollFigureHtml(p.slots, { uid: 7, gender: 'female' }),
-      /class="doll-zone m-random"[^>]*data-key="outfit"/, '打开随机后画虚线');
-    assert.ok(html.includes('data-uid="7"'), '部位点击要带上人物 uid');
-    // 空状态：0 张人物卡也要有个占位小人，但不能可点（没有可改的对象）
-    const ghost = W.dollFigureHtml({}, { ghost: true });
-    assert.ok(ghost.includes('is-ghost'));
-    assert.ok(!ghost.includes('data-act'), '占位小人不能挂点击事件');
-    assert.match(ghost, /m-off/, '占位小人只有底稿轮廓，没有任何格子是打开的');
-    // 男/女轮廓不同，才看得出这是个人
-    assert.notEqual(W.dollFigureHtml(p.slots, { uid: 1, gender: 'male' }),
-      W.dollFigureHtml(p.slots, { uid: 1, gender: 'female' }));
-  }],
-  ['场景线稿：点画面/色点/签名/画框分别对应背景画风画师构图', () => {
-    const scene = W.makeScene();
-    scene.background = { kind: '背景', mode: 'locked', pick: 'flower field', tags: '' };
-    scene.composition = { kind: '构图', mode: 'off', pick: '', tags: '' };
-    scene.style = { kind: '风格', mode: 'random', pick: '', tags: '' };
-    const html = W.sceneStageHtml(scene);
-    for (const key of ['background', 'style', 'artist', 'composition']) {
-      assert.ok(html.includes(`data-key="${key}"`), `场景缺少区域：${key}`);
-    }
-    assert.equal((html.match(/data-scope="scene"/g) || []).length, 4);
-    assert.match(html, /class="doll-zone m-locked"[^>]*data-key="background"/);
-    assert.match(html, /class="doll-zone frame m-off"/, '画框就是构图那一格');
-    assert.match(html, /class="doll-zone m-random"[^>]*data-key="style"/);
-    assert.ok(html.includes('thirds'), '构图要有三分线做提示');
-    assert.ok(!html.includes('data-act="asm-open" data-scope="person"'), '场景不能误挂人物 scope');
-  }],
-  ['部位版面：格子与身体位置的对应关系写在 CSS 里', () => {
-    const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
-    assert.match(css, /grid-template-areas:\s*"role\s+role\s+role"\s*"hair\s+doll\s+face"/,
-      '必须按身体位置排版：角色在头顶、发型/表情贴头');
-    assert.match(css, /"outfit\s+doll\s+gear"/, '衣着/装备放在身体两侧');
-    assert.match(css, /"action\s+action\s+action"/, '动作横在脚下');
-    for (const key of ['role', 'hair', 'face', 'outfit', 'gear', 'action']) {
-      assert.ok(css.includes(`.part[data-key="${key}"]`), `缺少部位落位：${key}`);
-    }
-    assert.match(css, /\.doll-zone\s*\{[^}]*stroke-dasharray/, '随机状态必须是虚线');
-    assert.match(css, /\.doll-zone\.m-locked\s*\{[^}]*stroke-dasharray:\s*none/,
-      '锁定要变成实线');
-    assert.match(css, /\.part\.side-l::after/, '左列要有连到小人的虚线');
   }],
   ['池匹配：点哪个部位就先摆哪些池', () => {
     const pools = [
@@ -851,7 +611,7 @@ const cases = [
     assert.match(app, /a\.pickerPool = alive \? remembered/,
       '只有池被收编/删掉时才退回默认池');
     assert.match(app, /asmSetSlotPool\(a\.pickerPool\)/, '点 chip / 选下拉都要把范围写回格子');
-    assert.match(app, /class="part-pool"/, '「随机」后面要标出池名，否则范围等于没说');
+    assert.match(app, /class="s3d-card-sub"/, '「随机」下面要标出池名，否则范围等于没说');
     assert.match(app, /`\$\{c\.kind \|\| '全部'\}池`/, '没挑池时也要标「动作池」这类默认范围');
     assert.match(app, /hit && hit\.enabled === false/, '冷存池不能当随机范围（写了也抽不到，等于假标签）');
     assert.match(app, /asm-cold/, '选了冷存池要在选择器里明说：只能挑条目，不能随机');
@@ -897,7 +657,7 @@ const cases = [
     const app = frontendSrc();
     // LoRA 选择器的筛选框随 profile 编辑收敛到 features/generation.js
     const gen = readFileSync(new URL('../frontend/features/generation.js', import.meta.url), 'utf8');
-    for (const id of ['pLoraPick', 'pCheckpoint', 'tCheckpoint', 'dFilterPool', 'rTplPool']) {
+    for (const id of ['pLoraPick', 'pCheckpoint', 'tCheckpoint', 'rTplPool']) {
       // 抽卡台/过滤面板仍用 quickFilterHtml 生成；设置页与配方页是 Vue 模板，直接写 data-qf。
       // 判据统一成「有筛选框挂在这个 id 上」，不限定产出方式。
       const wired = (app + gen).includes(`quickFilterHtml('${id}'`)
@@ -1002,17 +762,16 @@ const cases = [
     const schemas = readFileSync(new URL('../backend/app/schemas.py', import.meta.url), 'utf8');
     assert.match(schemas, /free: str = ""/, 'Slot schema 要放行 free 字段（否则 Pydantic 静默丢弃）');
     const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
-    assert.match(css, /\.part\.is-free\.m-locked/, '手填值的格子要有视觉区分');
+    assert.match(css, /\.s3d-rail-card\.is-free\.m-locked/, '手填值的格子要有视觉区分');
   }],
-  ['画师接线：场景面板与卡池搜索都真接上了', () => {
+  ['画师接线：3D 顶栏天幕与卡池搜索都真接上了', () => {
     const app = frontendSrc();
-    assert.match(app, /part\('artist', '画师'/, '场景面板要画出画师格');
-    // 卡池页已换成 Vue：搜索从「逐行藏 DOM」变成计算属性过滤，判据跟着改成「用 poolSearchText 参与匹配」
+    assert.match(app, /canopySlotHtml\('artist', '画师'/, '3D 顶栏天幕要画出画师格');
     assert.match(app, /matchQuery\(poolSearchText\(p\)[^)]*\),/, '卡池页搜索要带别名');
     assert.match(app, /filteredPools/, '命中结果要由计算属性产出，不再逐行改样式');
     const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
-    assert.match(css, /grid-template-areas: "bg style" "stage stage" "artist comp"/,
-      '画师格与构图并排，不挤掉画布');
+    assert.match(css, /\.s3d-canopy\s*\{[^}]*grid-template-columns:\s*repeat\(3/,
+      '顶栏天幕三等分承载画风、画师与背景');
   }],
   ['画师图鉴缩略图：条目带样图地址，浮层挂在 body 上不被列表裁掉', () => {
     const app = frontendSrc();
@@ -1216,7 +975,7 @@ const cases = [
     // 双轨停靠与 45° 折线引线 DOM/CSS 接线断言
     const app = frontendSrc();
     const css = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
-    for (const act of ['s3d-toggle', 's3d-wide', 's3d-focus-p', 's3d-cam']) {
+    for (const act of ['s3d-wide', 's3d-focus-p', 's3d-cam']) {
       assert.ok(app.includes(`data-act="${act}"`), `缺少 3D 舞台交互动作：${act}`);
     }
     assert.match(app, /class="s3d-canopy"/, '必须包含顶栏环境三件套天幕');

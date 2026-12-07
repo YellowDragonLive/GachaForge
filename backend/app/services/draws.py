@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from ..config import ROOT
 from ..core import char_thumbs, recipes as recipe_core, semantics as sem_core, vocab as vocab_core
 from ..core.pools import apply_filter_spec, build_prompt, draw_pull, pick_pools
-from ..errors import BadRequestError, ConflictError, NotFoundError
+from ..errors import ConflictError, NotFoundError
 from ..models import (Draw, DrawSession, DrawSlot, DrawSlotTag,
                       GenerationJob, JobSnapshot, Image, ImageAsset, Pool, Recipe,
                       SessionLora, SessionProfile, SessionRecipe,
@@ -98,11 +98,6 @@ def delete_recipe(db: Session, recipe_id: int) -> None:
 # 这里只做薄封装：读路径全部走文件，写路径写文件后全量投影回库（外键锚点）。
 # 具体存储、锁、原子写、投影逻辑都在 core/presets.py，别在本文件再造第二份真相。
 from ..core import presets as preset_svc  # noqa: E402  就近导入，保持分区清晰
-
-
-def profile_out(row: dict[str, Any], db: Session | None = None) -> dict:
-    """文件里的预设已经是出参形状，clip/vae 平铺在同一层。db 参数保留兼容。"""
-    return copy.deepcopy(row)
 
 
 def list_profiles(db: Session) -> list[dict]:

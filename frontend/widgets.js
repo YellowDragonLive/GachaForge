@@ -8,122 +8,6 @@ export const cut = (s, n = 60) => {
   return t.length > n ? t.slice(0, n) + '…' : t;
 };
 
-const clean = (s) => String(s ?? '').replace(/[,，]/g, ' ').replace(/\s+/g, ' ').trim();
-
-// ---------------- 过滤条件：点选生成，不再手打 `角色:fate` ----------------
-/** `角色:asuna, fate` → [{pool, tag, raw}]；裸关键字的 pool 为空。 */
-export function parseFilterSpec(spec) {
-  // 注意：这里不能走 clean()——它会对单个值去掉逗号，用在整条表达式上会把条件粘连。
-  return String(spec ?? '').split(/[,，]/).map((s) => s.trim()).filter(Boolean).map((raw) => {
-    const m = raw.match(/^(.*?)\s*[:：]\s*(.+)$/);
-    return m ? { pool: m[1].trim(), tag: m[2].trim(), raw }
-             : { pool: '', tag: raw, raw };
-  });
-}
-
-/** 追加一条过滤条件（同池同 tag 去重），返回可提交给后端的表达式。 */
-export function addFilter(spec, pool, tagArg) {
-  const tag = clean(tagArg);
-  const p = clean(pool);
-  if (!tag) return String(spec ?? '');
-  const rows = parseFilterSpec(spec);
-  // 已有同条件（大小写不敏感）就不重复添加，也不改写用户原值的大小写
-  if (rows.some((r) => r.pool.toLowerCase() === p.toLowerCase() &&
-                       r.tag.toLowerCase() === tag.toLowerCase())) {
-    return rows.map((r) => r.raw).join(', ');
-  }
-  rows.push({ pool: p, tag, raw: p ? `${p}:${tag}` : tag });
-  return rows.map((r) => r.raw).join(', ');
-}
-
-export function removeFilter(spec, index) {
-  const rows = parseFilterSpec(spec);
-  rows.splice(Number(index), 1);
-  return rows.map((r) => r.raw).join(', ');
-}
-
-/**
- * 找出「已点选、但当前配方没有对应槽位」的过滤条件。
- * 后端会自动补一个槽位把 tag 写进 prompt；前端提前说明，不用等抽完才发现。
- * recipe 形状：{definition:{slots:[{pool}]}}；pools：[{name, kind}]。
- * 类别名（如「画师」）与具体池名（如「zh_TW」）统一折算成 kind 再比较。
- */
-export function missingFilterSlots(spec, recipe, pools) {
-  const rows = parseFilterSpec(spec).filter((r) => r.pool);
-  const def = recipe && recipe.definition;
-  if (!rows.length || !def) return [];
-  const kindOf = (key) => {
-    const k = String(key || '').trim();
-    if (!k) return '';
-    const hit = (pools || []).find((p) => p.name === k);
-    return (hit && hit.kind) ? hit.kind : k;
-  };
-  const covered = new Set(
-    (Array.isArray(def.slots) ? def.slots : [])
-      .map((s) => kindOf(s.pool).toLowerCase()).filter(Boolean));
-  return rows.filter((r) => !covered.has(kindOf(r.pool).toLowerCase()));
-}
-
-/** 已选条件，每条带一个删除按钮。裸关键字单独标黄提示是全局过滤。 */
-export function filterChipsHtml(spec) {
-  const rows = parseFilterSpec(spec);
-  if (!rows.length) return '<span class="hint">未设置过滤 · 抽全部卡池</span>';
-  return rows.map((r, i) => {
-    const label = r.pool ? `${r.pool} : ${r.tag}` : `${r.tag}（全局）`;
-    return `<span class="chip ${r.pool ? 'hl' : 'warn'} removable">${esc(cut(label, 42))}
-      <button type="button" class="chip-x" data-act="filter-del" data-i="${i}"
-        title="移除此条件" aria-label="移除 ${esc(label)}">×</button></span>`;
-  }).join('');
-}
-
-/** 热门 tag：点一下直接加为条件，用户完全不用打字。 */
-export function hotTagChipsHtml(items) {
-  const rows = (items || []).filter((x) => x && x.value && x.source !== 'label');
-  if (!rows.length) return '<span class="hint">暂无候选</span>';
-  return rows.map((x) => `<button type="button" class="chip hot" data-act="filter-hot"
-    data-v="${esc(x.value)}" title="出现 ${x.count} 次">${esc(cut(x.value, 24))}</button>`).join('');
-}
-
-/** 作用池下拉：类别（推荐）+ 具体池两层，全部池 = 裸关键字。
- *  value 用 name / kind —— 与后端 apply_filter_spec 的 `pk in slug` / `pk == kind` 对应；
- *  含冒号的池名不能作为值，否则会被过滤表达式的 `:` 截断。 */
-export function poolOptionsHtml(pools, selected) {
-  const list = Array.isArray(pools) ? pools : [];
-  const kinds = new Map();
-  for (const p of list) {
-    const k = String(p.kind || '其他');
-    const v = kinds.get(k) || { pools: 0, items: 0 };
-    v.pools += 1; v.items += Number(p.item_count || 0);
-    kinds.set(k, v);
-  }
-  const sel = (v) => String(v) === String(selected ?? '') ? 'selected' : '';
-  const byKind = new Map();
-  for (const p of list) {
-    const name = String(p.name || '');
-    if (!name || /[:：]/.test(name)) continue;
-    if (!byKind.has(p.kind || '其他')) byKind.set(p.kind || '其他', []);
-    byKind.get(p.kind || '其他').push(p);
-  }
-  return `<option value="" ${sel('')}>全部卡池 · 裸关键字（会作用于所有池）</option>
-    <optgroup label="按类别（推荐）">${[...kinds.entries()]
-      .sort((a, b) => b[1].items - a[1].items)
-      .map(([k, v]) => `<option value="${esc(k)}" ${sel(k)}>${esc(k)} · ${v.pools} 池 / ${v.items} 条</option>`)
-      .join('')}</optgroup>
-    ${[...byKind.entries()].map(([k, ps]) => `<optgroup label="指定卡池 · ${esc(k)}">${ps
-      .map((p) => `<option value="${esc(p.name)}" ${sel(p.name)}>${esc(cut(p.name, 52))} · ${p.item_count || 0} 条</option>`)
-      .join('')}</optgroup>`).join('')}`;
-}
-
-export function tagOptionsHtml(items, selected) {
-  const rows = (items || []).filter((x) => x && x.value);
-  const sel = (v) => String(v) === String(selected ?? '') ? 'selected' : '';
-  const extra = selected && !rows.some((x) => String(x.value) === String(selected))
-    ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>` : '';
-  return `<option value="">（选一个 tag）</option>${extra}${rows.map((x) =>
-    `<option value="${esc(x.value)}" ${sel(x.value)}>${esc(cut(x.value, 48))} · ${x.count} 条${x.source === 'label' ? ' · 条目名' : ''}</option>`
-  ).join('')}`;
-}
-
 // ---------------- 快速筛选：一个 input 过滤任意长列表 ----------------
 // 口径来自用户：「各个地方提供一个 input 能快速筛选」——抽卡里 `black h` → `black hair`，
 // LoRA 里 `neg` → `neg4all…safetensors`。所以这里只回答「这段文本算不算命中」，
@@ -234,108 +118,12 @@ const safeUrl = (u) => {
   return s.startsWith('/api/') ? s : '';   // 只接受本服务只读图片端点
 };
 
-export function normalizeConcepts(raw) {
-  const rows = Array.isArray(raw) ? raw : [];
-  const seen = new Set();
-  const out = [];
-  for (const c of rows) {
-    if (!c || typeof c !== 'object') continue;
-    const key = String(c.key ?? c.label ?? '').trim();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    const thumbs = (Array.isArray(c.thumbs) ? c.thumbs : [])
-      .map((t) => ({ id: (t && t.id) || '', url: safeUrl(t && t.url) }))
-      .filter((t) => t.url);
-    const fallback = safeUrl(c.thumb_url);
-    out.push({
-      key, label: String(c.label ?? key), kind: String(c.kind ?? '概念'),
-      pool: String(c.pool ?? ''), filterable: c.filterable !== false,
-      image_count: Number(c.image_count ?? 0) || 0,
-      draw_count: Number(c.draw_count ?? 0) || 0,
-      thumbs: thumbs.length ? thumbs : (fallback ? [{ id: '', url: fallback }] : []),
-      thumb_url: fallback,
-    });
-  }
-  return out;
-}
-
-/** 单张概念卡：默认只有文字，图片由 hover / focus 按需拉一张封面浮出。
- *  点卡片 = 加入过滤；点概念名 = 进详情页看最多 50 张历史图。 */
-export function conceptCardHtml(c, selected = false) {
-  const row = normalizeConcepts([c])[0] || { key: '', label: '', kind: '概念', pool: '', filterable: true, image_count: 0, thumbs: [] };
-  const act = row.filterable
-    ? `data-act="concept-pick" data-v="${esc(row.key)}" data-pool="${esc(row.pool)}"`
-    : `data-act="concept-open" data-key="${esc(row.key)}"`;
-  const scope = row.filterable ? (row.pool ? `按 ${row.pool} 池` : '全局') : '仅展示';
-  return `<div class="concept-card${selected ? ' picked' : ''}" data-key="${esc(row.key)}"
-    data-cover-key="${esc(row.key)}" tabindex="0">
-    <button type="button" class="concept-hit" ${act}
-      title="${esc(row.label)} · ${esc(row.kind)} · ${row.image_count} 张真实出图 · 点卡片加入过滤">
-      <span class="concept-fig" aria-hidden="true">${esc(String(row.label || '?').slice(0, 1).toUpperCase())}</span>
-      <span class="concept-meta">
-        <span class="concept-kind">${esc(row.kind)} · ${esc(scope)}</span>
-        <span class="concept-count">${row.image_count} 张出图 / ${row.draw_count} 次抽到</span>
-      </span>
-    </button>
-    <a class="concept-open" href="#/concept/${encodeURIComponent(row.key)}"
-      title="看这个概念的 ${row.image_count} 张历史出图">${esc(cut(row.label, 26))} →</a>
-  </div>`;
-}
-
-export function conceptCardsHtml(cards, opts = {}) {
-  const rows = normalizeConcepts(cards);
-  if (!rows.length) {
-    return '<div class="hint concept-empty">数据库里还没有已出图的概念 · 先抽几次卡，这里会自动长出样图</div>';
-  }
-  const sel = new Set((opts.selectedKeys || []).map((x) => String(x).toLowerCase()));
-  return `<div class="concept-wall">${rows.map((c) =>
-    conceptCardHtml(c, sel.has(c.key.toLowerCase()))).join('')}</div>`;
-}
-
-export function conceptKindChipsHtml(kinds, selected) {
-  const rows = (Array.isArray(kinds) ? kinds : []).filter((k) => k && k.kind);
-  const cur = String(selected ?? '');
-  const chip = (v, label, count) => `<button type="button" class="chip hot${String(v) === cur ? ' on' : ''}"
-    data-act="concept-kind" data-v="${esc(v)}">${esc(label)}${count ? ' · ' + Number(count) : ''}</button>`;
-  return chip('', '全部') + rows.map((k) => chip(k.kind, k.kind, k.count)).join('');
-}
-
-/** 语义检索结果：只留一个外部风格锚点 URL，hover 时才加载那一张图。
- *  「我的出图」不再叠在卡片上，收进概念详情页。 */
-export function semanticCardsHtml(items) {
-  const rows = (Array.isArray(items) ? items : []).filter((x) => x && x.name);
-  if (!rows.length) {
-    return '<div class="hint">输入一句想要的感觉来找画师，或直接看下方数据库概念墙</div>';
-  }
-  return `<div class="concept-wall semantic-wall">${rows.map((x) => {
-    const anchor = safeUrl(x.thumb_url);
-    const reasons = (Array.isArray(x.reason) ? x.reason : [])
-      .map((r) => String((r && r.tag) || '')).filter(Boolean).slice(0, 3);
-    const badges = [x.core && '核心', x.selected && '精选', x.favorite && '收藏'].filter(Boolean);
-    const count = (x.history && x.history.image_count) || 0;
-    return `<div class="concept-card semantic-card" tabindex="0"
-      data-cover-key="${esc(x.name)}" data-cover-url="${esc(anchor)}"
-      data-cover-count="${Number(count) || 0}">
-      <button type="button" class="concept-hit" data-act="semantic-pick" data-v="${esc(x.name)}"
-        title="点一下按画师过滤：画师:${esc(x.name)}">
-        <span class="concept-fig" aria-hidden="true">${esc(String(x.name || '?').slice(0, 1).toUpperCase())}</span>
-        <span class="concept-meta">
-          <span class="concept-kind">${esc(badges.join(' · ') || '画师')}</span>
-          <span class="concept-count">${esc(reasons.join(' / ') || (count ? `我用它出过 ${count} 张` : '风格参考'))}</span>
-        </span>
-      </button>
-      <a class="concept-open" href="#/concept/${encodeURIComponent(x.name)}"
-        title="看这个画师的历史出图">${esc(cut(x.name, 24))} →</a>
-    </div>`;
-  }).join('')}</div>`;
-}
-
 const SKIP_INTERNAL_SLOTS = new Set([
   'fixed_head', 'fixed_tail', 'template', 'positive', 'negative', 'count_tags',
 ]);
 
-/** 抽卡结果卡：只给概念 chip，悬浮时按需拉一张代表图，不再一次铺多张 <img>。 */
-export function conceptStripHtml(detail, thumbMap) {
+/** 抽卡结果卡：只给概念 chip，悬浮时按需拉一张代表图，点按直接进概念详情页。 */
+export function conceptStripHtml(detail) {
   const rows = Array.isArray(detail) ? detail : [];
   const out = [];
   const seen = new Set();
@@ -358,8 +146,9 @@ export function conceptStripHtml(detail, thumbMap) {
   }
   if (!out.length) return '';
   return `<div class="concept-strip">${out.map((k) =>
-    `<span class="strip-chip" data-cover-key="${esc(k)}" tabindex="0"
-      title="悬浮看一张代表图 · 点进概念页看全部">${esc(cut(k, 24))}</span>`).join('')}</div>`;
+    `<button type="button" class="strip-chip" data-act="concept-open" data-key="${esc(k)}"
+      data-cover-key="${esc(k)}"
+      title="悬浮看一张代表图 · 点进概念页看全部">${esc(cut(k, 24))}</button>`).join('')}</div>`;
 }
 
 /** hover 浮层：整个页面任何时刻只浮出一张代表图。 */
@@ -582,112 +371,7 @@ export function assemblyIsEmpty(assembly) {
   return assemblyToDefinition(assembly).slots.length === 0;
 }
 
-// ---------------- 线稿小人：物品(prompt) → 人物部位 ----------------
-// 一行字的「发型 随机」看不出它管的是哪儿，所以把槽位直接画到身体上：
-// 点头发 = 换发型，点脸 = 换表情，点身体 = 换衣着，点手臂 = 换装备，点腿 = 换动作。
-// 三态用线型表达：随机 = 虚线，锁定 = 实线加底色，关闭 = 淡到几乎看不见。
-
-const modeOf = (cfg) => {
-  const c = cfg && typeof cfg === 'object' ? cfg : {};
-  return SLOT_MODES.includes(c.mode) ? c.mode : 'off';
-};
-
-/**
- * 每个图元都补上 vector-effect 属性。Chrome 只认 SVG 属性上的这个值，
- * CSS 里的同名属性会被解析、能读到 computed style，但**画的时候不生效**：
- * 实测场景画框放大 2.2 倍后，1.1px 描边被画成 2.4px、虚线节距也一起变长。
- * 补在 markup 上之后，同一个 SVG 塞进多宽的容器线宽都稳定。
- */
-const crisped = (svg) => svg.replace(/<(path|circle|rect)(?=[\s>])/g,
-  '<$1 vector-effect="non-scaling-stroke"');
-
-/** 身体部位 → 槽位 key。顺序即渲染顺序（头 → 身体 → 四肢），重叠时后者盖前者。 */
-export const DOLL_PARTS = [
-  { key: 'face', label: '表情', part: '脸' },
-  { key: 'hair', label: '发型', part: '头发' },
-  { key: 'outfit', label: '衣着', part: '身体' },
-  { key: 'gear', label: '装备', part: '手臂' },
-  { key: 'action', label: '动作', part: '腿' },
-];
-
-/**
- * 人物线稿（SVG 字符串）：每个部位带 data-act="asm-open" + data-key，
- * 点身体部位和点那一格是同一个动作。ghost=true 时不挂事件，只当空状态占位。
- * 注意 stroke/fill 由 CSS 的 .doll-zone 统一控制，这里只出结构。
- */
-export function dollFigureHtml(slots, opts = {}) {
-  const s = slots && typeof slots === 'object' ? slots : {};
-  const o = opts && typeof opts === 'object' ? opts : {};
-  const uid = Number(o.uid) || 0;
-  const ghost = !!o.ghost || !uid;
-  const male = o.gender === 'male';
-  const zone = (key, body) => {
-    const d = DOLL_PARTS.find((z) => z.key === key) || { key, label: key, part: '' };
-    const hook = ghost ? ''
-      : ` data-act="asm-open" data-scope="person" data-uid="${uid}" data-key="${key}"`;
-    return `<g class="doll-zone m-${modeOf(s[key])}"${hook}>`
-      + `<title>${esc(d.label)} · 点${esc(d.part)}也能换</title>${body}</g>`;
-  };
-  // 男/女两套轮廓：腰线一收一放，只为一眼看出「这是个人」而不是图标。
-  const torso = male ? 'M35 38 H57 L60 82 H32 Z' : 'M34 38 H58 L66 82 H26 Z';
-  const legs = male ? 'M41 82 L38 110 M51 82 L54 110' : 'M40 82 L36 110 M52 82 L56 110';
-  // 底稿：始终画一具完整的身体，槽位关掉时也不至于变成「一坨虚线」。
-  const body = `<path d="M30 20 a16 16 0 0 1 32 0"/>`
-    + `<circle class="area" cx="46" cy="20" r="12"/>`
-    + `<path class="area" d="${torso}"/>`
-    + '<path d="M34 40 L24 68 M58 40 L68 68"/>'
-    + '<circle cx="24" cy="71" r="2.8"/><circle cx="68" cy="71" r="2.8"/>'
-    + `<path d="${legs}"/>`;
-  return crisped(`<svg class="doll-svg${ghost ? ' is-ghost' : ''}" viewBox="0 0 92 118" aria-hidden="true">
-    <path class="doll-deco" d="M25 114 H67"/>
-    <path class="doll-deco" d="M46 33 V38"/>
-    <g class="doll-body">${body}</g>
-    ${zone('face', '<circle class="area" cx="46" cy="20" r="12"/>')}
-    ${zone('hair', '<path class="hit" d="M30 20 a16 16 0 0 1 32 0"/>'
-      + '<path d="M30 20 a16 16 0 0 1 32 0"/>')}
-    ${zone('outfit', `<path class="area" d="${torso}"/>`)}
-    ${zone('gear', '<path class="hit" d="M34 40 L24 68 M58 40 L68 68"/>'
-      + '<path d="M34 40 L24 68 M58 40 L68 68"/>'
-      + '<circle cx="24" cy="71" r="2.8"/><circle cx="68" cy="71" r="2.8"/>')}
-    ${zone('action', `<path class="hit" d="${legs}"/><path d="${legs}"/>`)}
-  </svg>`);
-}
-
-/**
- * 场景线稿：一块虚线画框。背景 = 整块画面（地平线/山/太阳是装饰），
- * 画风 = 右下三枚色点，构图 = 画框本身（含三分线）。同样点哪儿改哪儿。
- */
-export function sceneStageHtml(scene) {
-  const s = scene && typeof scene === 'object' ? scene : {};
-  const zone = (key, label, body, extra = '') =>
-    `<g class="doll-zone${extra ? ' ' + extra : ''} m-${modeOf(s[key])}"`
-    + ` data-act="asm-open" data-scope="scene" data-key="${key}">`
-    + `<title>${esc(label)}</title>${body}</g>`;
-  return crisped(`<svg class="doll-svg stage-svg" viewBox="0 0 160 96" aria-hidden="true">
-    ${zone('background', '背景 · 点画面也能换', '<rect class="area" x="3" y="3" width="154" height="90" rx="6"/>')}
-    <rect class="doll-base" x="3" y="3" width="154" height="90" rx="6"/>
-    <g class="doll-deco">
-      <path d="M3 64 H157"/>
-      <path d="M3 64 L44 32 L74 64"/><path d="M68 64 L98 40 L126 64"/>
-      <circle cx="130" cy="22" r="8"/>
-    </g>
-    <g class="doll-deco thirds">
-      <path d="M54.3 3 V93 M105.7 3 V93 M3 33 H157"/>
-    </g>
-    ${zone('style', '画风 · 点色点也能换',
-      '<path class="hit" d="M108 80 H152"/>'
-      + '<circle cx="116" cy="80" r="5"/><circle cx="132" cy="80" r="5"/>'
-      + '<circle cx="148" cy="80" r="5"/>')}
-    ${zone('composition', '构图 · 点画框也能换',
-      '<rect class="frame-rect" x="3" y="3" width="154" height="90" rx="6"/>', 'frame')}
-    ${zone('artist', '画师 · 点左下角签名也能换',
-      '<path class="hit" d="M10 84 H56"/>'
-      + '<path d="M13 85q5 -9 9 -1q4 7 8 -3q3 -6 7 1q3 5 7 -2"/>'
-      + '<path d="M48 78v10"/>')}
-  </svg>`);
-}
-
-// ---------------- 状态栏立绘：从锁定的条目反查概念封面 ----------------
+// ---------------- 概念立绘与标签解析工具 ----------------
 // 概念的 key 是英文 tag 的小写形式（`signora (genshin impact)`），而条目的 label
 // 是中文（`希格诺拉 (原神)`）。所以立绘必须走 tags，不能用 label。
 

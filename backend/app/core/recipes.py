@@ -99,14 +99,6 @@ def resolve_pools(spec: str, all_pools: list[PoolData]) -> list[PoolData]:
             if p.friendly == spec or p.name.split("/", 1)[0] == spec or spec in p.name]
 
 
-def merge_pools(pools: list[PoolData]) -> PoolData:
-    pools = list(pools)
-    items = [it for p in pools for it in p.items]
-    return PoolData("+".join(p.name for p in pools) or "empty",
-                    pools[0].friendly if pools else "条目",
-                    pools[0].source if pools else "", items)
-
-
 def draw_entries(rng, pools: list[PoolData], count: int) -> list[tuple[Any, PoolData]]:
     if not pools:
         return []
@@ -323,7 +315,3 @@ def run_recipe(recipe: dict[str, Any], all_pools: list[PoolData], rng) -> dict:
     prompt = ", ".join(dedupe_parts(parts))
     prompt = re.sub(r"(,\s*){2,}", ", ", prompt).strip(" ,")
     return {"prompt": prompt, "detail": detail}
-
-
-def sanitize_name(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|\s]+', "_", (name or "").strip() or "未命名配方")

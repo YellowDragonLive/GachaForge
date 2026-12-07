@@ -3,7 +3,7 @@ import { api, friendlyError } from '../api.js';
 import { cut, esc } from '../detail.js';
 import { ASM_KEY, persistFacets, persistForm } from '../state.js';
 import { state } from '../store.js';
-import { DOLL_PARTS, PERSON_SLOTS, SCENE_SLOTS, assemblyIsEmpty, countTagsFor, dollFigureHtml, facetChipsHtml, makePerson, makeScene, matchQuery, personTitle, poolChipsHtml, poolSearchText, portraitKeys, queryWords, rankPools, sceneStageHtml } from '../widgets.js';
+import { PERSON_SLOTS, SCENE_SLOTS, assemblyIsEmpty, countTagsFor, facetChipsHtml, makePerson, makeScene, matchQuery, personTitle, poolChipsHtml, poolSearchText, portraitKeys, queryWords, rankPools } from '../widgets.js';
 import { refresh } from '../core/router.js';
 import { setQfCount } from './quickfilter.js';
 import { vocabSuggestHtml } from './vocab.js';
@@ -31,22 +31,7 @@ export function asmSummaryText() {
 }
 
 export function assemblyPanelHtml() {
-  if (state.form && state.form.stage3dMode !== false) {
-    return buildStage3dPanelHtml({ asmPickerHtml, asmGroupInputHtml });
-  }
-  const a = state.assembly;
-  const tab = a.tab === 'scene' ? 'scene' : 'people';
-  return `<div class="asm">
-    <div class="asm-tabs">
-      <button type="button" class="asm-tab${tab === 'scene' ? ' on' : ''}"
-        data-act="asm-tab" data-v="scene">场景</button>
-      <button type="button" class="asm-tab${tab === 'people' ? ' on' : ''}"
-        data-act="asm-tab" data-v="people">人物 · ${a.people.length}</button>
-      <button type="button" class="asm-tab"
-        data-act="s3d-toggle" title="切回 3D 轨道相机与骨骼整备舞台">🧊 3D 舞台</button>
-    </div>
-    <div class="asm-body">${tab === 'scene' ? asmSceneHtml() : asmPeopleHtml()}</div>
-  </div>`;
+  return buildStage3dPanelHtml({ asmPickerHtml, asmGroupInputHtml });
 }
 
 /**
@@ -81,118 +66,6 @@ export function asmGroupInputHtml(scope, uid, label) {
   </div>
   ${words.length ? `<div class="vocab-chosen" ${su}>${chips}</div>` : ''}
   <div class="vocab-suggest" ${su} ${active && state.vocab.open ? '' : 'hidden'}>${active ? vocabSuggestHtml() : ''}</div>`;
-}
-
-export function asmSceneHtml() {
-  const a = state.assembly;
-  const scene = a.scene;
-  const open = (k) => a.picking && a.picking.scope === 'scene' && a.picking.key === k;
-  const part = (key, label, side) => asmPartHtml(scene[key], {
-    label, key, scope: 'scene', open: open(key), side,
-  });
-  // 场景也是一张图：虚线画框里点画面 = 背景、点色点 = 画风、点左下角签名 = 画师、
-  // 点画框 = 构图。
-  return `<div class="stage-grid">
-    ${part('background', '背景', 'l')}
-    ${part('style', '画风', 'r')}
-    <div class="doll doll-stage">${sceneStageHtml(scene)}</div>
-    ${part('artist', '画师', 'l')}
-    ${part('composition', '构图', 'r')}
-  </div>
-  ${asmGroupInputHtml('scene', 0, '场景意群')}
-  ${a.picking && a.picking.scope === 'scene' ? asmPickerHtml(a.picking.key) : ''}
-  <p class="hint" style="margin:8px 0 0">画风 / 画师对所有人物统一生效。场景全关 = 白底纯人物。</p>`;
-}
-
-export function asmPeopleHtml() {
-  const a = state.assembly;
-  const cards = a.people.map((p, i) => asmPersonCard(p, i)).join('');
-  if (!a.people.length) {
-    // 0 张卡 = 纯场景图。空位也摆一个虚线小人：一眼看出「这里本该站个人」。
-    return `<div class="asm-empty">
-      <div class="doll doll-person is-empty">${dollFigureHtml({}, { ghost: true })}</div>
-      <p class="hint">0 个人物 = 纯场景图，prompt 会写 no humans。点下面加人。</p>
-    </div>
-    <button type="button" class="asm-add" data-act="asm-add">＋ 添加人物</button>`;
-  }
-  return `${cards}
-    <button type="button" class="asm-add" data-act="asm-add">＋ 添加人物</button>`;
-}
-
-/**
- * 一张人物卡 = 身体部位面板：角色条在头顶，左右两列是「部位 → 当前值」，
- * 中间是虚线小人。点左/右的格子或直接点身体，都打开同一格的条目选择器。
- */
-export function asmPersonCard(p, idx) {
-  const a = state.assembly;
-  const picking = a.picking && a.picking.scope === 'person' && a.picking.uid === p.uid
-    ? a.picking.key : null;
-  const g = p.gender || 'female';
-  const gBtn = (v, t) => `<button type="button" class="${g === v ? 'on' : ''}"
-    data-act="asm-gender" data-uid="${p.uid}" data-v="${v}">${t}</button>`;
-  const role = p.slots.role || {};
-  const name = personTitle(p);
-  const keys = portraitKeys(role);
-  const part = (key, side) => asmPartHtml(p.slots[key], {
-    label: (DOLL_PARTS.find((d) => d.key === key) || {}).label || key,
-    key, uid: p.uid, open: picking === key, side,
-  });
-  return `<div class="char-sheet${picking ? ' picking' : ''}" data-uid="${p.uid}">
-    <div class="char-head">
-      <span class="char-idx">P${idx + 1}</span>
-      <span class="char-name" title="${esc(name || '角色交给骰子')}">${esc(name || '随机角色')}</span>
-      ${keys.length ? `<button type="button" class="asm-hist-link" data-act="asm-portrait" data-uid="${p.uid}"
-        data-portrait="${esc(keys.join(','))}" data-title="${esc(name)}" title="查看该角色历史出图">图鉴</button>` : ''}
-      <span class="asm-gender">${gBtn('female', '女')}${gBtn('male', '男')}${gBtn('other', '其他')}</span>
-      <span class="asm-card-ops">
-        <button type="button" data-act="asm-copy" data-uid="${p.uid}">复制</button>
-        <button type="button" data-act="asm-del" data-uid="${p.uid}">移除</button>
-      </span>
-    </div>
-    <div class="char-body">
-      ${asmPartHtml(role, { label: '角色', key: 'role', uid: p.uid, open: picking === 'role', side: 'role' })}
-      ${part('hair', 'l')}
-      ${part('face', 'r')}
-      <div class="doll doll-person">
-        <button type="button" class="doll-art" data-act="asm-portrait" data-uid="${p.uid}"
-          data-portrait="${esc(keys.join(','))}" data-title="${esc(name)}"
-          title="${keys.length ? '点这里看这个角色出过的全部历史图'
-            : '点这里锁角色；出过图之后这块就是他的立绘'}"></button>
-        ${dollFigureHtml(p.slots, { uid: p.uid, gender: g })}
-      </div>
-      ${part('outfit', 'l')}
-      ${part('gear', 'r')}
-      ${part('action', 'wide')}
-    </div>
-    ${asmGroupInputHtml('person', p.uid, `P${idx + 1} 意群`)}
-    ${picking ? asmPickerHtml(picking) : ''}
-  </div>`;
-}
-
-/** 一格槽位（左/右列成员、角色条、场景格共用）：点开就是这一格的条目选择器。 */
-export function asmPartHtml(cfg, { label, key, uid, scope = 'person', open, side = '' }) {
-  const c = cfg || { mode: 'off', pick: '', kind: '' };
-  const mode = c.mode || 'off';
-  // 锁定的值有两种来源：从池里点的条目（pick）和用户手写的任意值（free）。
-  // 手填值挂 is-free，格子上用不同边框区分——一眼看出「这个不是池里的东西」。
-  const hand = mode === 'locked' && !c.pick && !!c.free;
-  const val = mode === 'locked' ? (c.pick || c.free || '已锁定')
-    : (mode === 'off' ? '关闭' : '随机');
-  // 「随机」不是从所有池乱摇：用户挑过池就是「在这个池里摇」，没挑过就是该部位
-  // 整类池。两种范围都得写出来——同一格今天摇「人物-动作」、明天摇动作类 61 个池，
-  // 用户无从判断。窄格放不下全名：省略 + title 给全名，不悄悄丢信息。
-  const pool = mode === 'random' ? (String(c.pool || '') || `${c.kind || '全部'}池`) : '';
-  const poolFull = mode === 'random' && !c.pool ? `${c.kind || '全部'}类的全部池` : pool;
-  const attrs = scope === 'scene'
-    ? `data-scope="scene" data-key="${key}"`
-    : `data-scope="person" data-uid="${uid}" data-key="${key}"`;
-  return `<button type="button" class="part m-${mode}${open ? ' open' : ''}${hand ? ' is-free' : ''}${side ? ' side-' + side : ''}"
-    data-act="asm-open" ${attrs}
-    title="${esc(`${label}：${val}${pool ? `（范围：${poolFull}）` : ''}${hand ? '（手填）' : ''}`)}">
-    <span class="part-k"><i class="stat-dot"></i>${esc(label)}</span>
-    <span class="part-v">${esc(mode === 'locked' ? cut(val, 20) : val)}${
-      pool ? `<i class="part-pool">${esc(cut(pool, 12))}</i>` : ''}</span>
-  </button>`;
 }
 
 /**
@@ -688,7 +561,7 @@ export function saveAssembly() {
   try {
     // 意群的 extra 已在 scene / people 对象里，无需单独存全局 extra
     sessionStorage.setItem(ASM_KEY, JSON.stringify({
-      people: a.people, scene: a.scene, nextUid: a.nextUid, tab: a.tab,
+      people: a.people, scene: a.scene, nextUid: a.nextUid,
       stageFocusUid: a.stageFocusUid, stageCam: a.stageCam,
     }));
   } catch (_) { /* 配额满或隐私模式：装配只是丢一次配置，不影响抽卡 */ }
@@ -706,7 +579,6 @@ export function restoreAssembly() {
     state.assembly.scene = { ...makeScene(), ...(saved.scene || {}) };
     state.assembly.nextUid = Number(saved.nextUid)
       || (people.reduce((m, p) => Math.max(m, Number(p.uid) || 0), 0) + 1);
-    state.assembly.tab = saved.tab === 'scene' ? 'scene' : 'people';
     if (saved.stageFocusUid) state.assembly.stageFocusUid = Number(saved.stageFocusUid);
     if (saved.stageCam && typeof saved.stageCam === 'object') state.assembly.stageCam = saved.stageCam;
     // 老会话的全局 extra 迁移到场景意群，避免升级后自定义词凭空消失
@@ -753,13 +625,11 @@ let asmTimer = null;
 
 // ---- 动作注册表：data-act → 处理器（app.js 事件委派调用）----
 export const actions = {
-  'asm-tab': async (btn) => {
-    state.assembly.tab = btn.dataset.v; await refresh('draw');
-  },
   'asm-add': async () => {
     const a = state.assembly;
-    a.people.push(makePerson(a.nextUid++));
-    a.tab = 'people';
+    const np = makePerson(a.nextUid++);
+    a.people.push(np);
+    a.stageFocusUid = np.uid;
     await refresh('draw');
   },
   'asm-del': async (btn) => {
@@ -797,10 +667,11 @@ export const actions = {
     state.assembly.picking = null; await refresh('draw');
   },
   'asm-portrait': async (btn) => {
-    // 有历史图 → 进概念详情页看全部（对比「这次出的像不像」）；还没图 → 直接开角色格
     const keys = String(btn.dataset.portrait || '').split(',').filter(Boolean);
-    const hit = keys.find((k) => state.portraits[k] && state.portraits[k].found);
-    if (hit) { location.hash = '#/concept/' + encodeURIComponent(hit); return; }
+    if (keys.length) {
+      location.hash = '#/concept/' + encodeURIComponent(keys[0]);
+      return;
+    }
     await asmOpenPicker('person', Number(btn.dataset.uid) || undefined, 'role');
   },
   'asm-mode': async (btn) => {
@@ -812,11 +683,6 @@ export const actions = {
   },
   'asm-free': async (btn) => {
     await asmPick(btn.dataset.v, btn.dataset.v, true);
-  },
-  's3d-toggle': async () => {
-    state.form.stage3dMode = state.form.stage3dMode === false;
-    persistForm(state);
-    await refresh('draw');
   },
   's3d-wide': async () => {
     state.form.stage3dWide = !state.form.stage3dWide;

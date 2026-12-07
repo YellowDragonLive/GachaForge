@@ -6,7 +6,6 @@
 import { friendlyError } from '../api.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
-export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 /** 视图容器。模块加载时已解析完 DOM（type=module 是 defer 的）。 */
 export const view = document.querySelector('#view');

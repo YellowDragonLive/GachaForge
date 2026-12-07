@@ -53,8 +53,6 @@ async function modelList(key) {
   return (state.models && state.models[key]) || [];
 }
 
-const modelItems = (list, hint) => list.map((v) => ({ value: v, hint }));
-
 function dirs() {
   try {
     const list = JSON.parse(localStorage.getItem(DIR_KEY) || '[]');
@@ -106,22 +104,6 @@ async function remoteTag(q, pool) {
   } catch (_) { return []; }
 }
 
-/** 过滤表达式 `池:tag` 的补全：冒号前当池/类别，冒号后查该池的 tag。 */
-async function filterItems(q, t) {
-  const last = String(t.value || '').split(',').pop() || '';
-  const m = last.match(/^([^:：]+)[:：](.*)$/);
-  if (m) {
-    const pool = m[1].trim();
-    const items = await remoteTag(m[2].trim(), pool);
-    return items.map((x) => ({ ...x, value: `${pool}:${x.value}`, group: `池 ${pool}` }));
-  }
-  // 还没写冒号：先补类别，选中写成「角色:」并保持浮层打开，接着就能补 tag
-  const kinds = [...new Set((state.pools || []).map((p) => p.kind).filter(Boolean))];
-  return local(kinds, q, (k) => ({
-    value: `${k}:`, label: `${k}:`, hint: '按类别筛', group: '类别', keepOpen: true,
-  }));
-}
-
 const PROVIDERS = {
   profile: (q) => local(state.profiles, q, (p) => ({
     value: p.name, hint: p.checkpoint || '默认参数', group: '已有预设',
@@ -130,9 +112,6 @@ const PROVIDERS = {
     value: r.name, hint: `${(r.slots || []).length} 个槽位`, group: '已有配方',
   })),
   pool: (q) => local(state.pools, q, (p) => ({ value: p.name, hint: p.kind })),
-  concept: (q) => local(state.concepts && state.concepts.items, q, (c) => ({
-    value: c.label || c.key, hint: c.kind,
-  })),
   // 纯 UNet（Anima / MOSS）与完整 checkpoint 在 ComfyUI 里是两个目录、两套枚举，
   // 合并列出来并标注来源，否则输入 `moss` 永远补不出东西——它在 models/unet 下。
   checkpoint: async (q) => {
@@ -148,8 +127,7 @@ const PROVIDERS = {
   vae: async (q) => local(await modelList('vae'), q, (v) => ({ value: v, group: 'VAE' })),
   dir: (q) => local(dirs(), q, (v) => ({ value: v, hint: '用过的目录' })),
   neg: (q) => negItems(q),
-  tag: async (q) => remoteTag(q, state.filterPool || ''),
-  filter: filterItems,
+  tag: async (q) => remoteTag(q, ''),
   resolution: (q) => local(['1024×1360', '832×1216', '1216×832', '1536×864', '864×1536'],
     q, (v) => ({ value: v })),
 };

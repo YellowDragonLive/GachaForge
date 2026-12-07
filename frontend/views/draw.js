@@ -4,7 +4,7 @@ import { LAST_SESSION_KEY, persistForm, restoreForm as restoreFormState } from '
 import { state } from '../store.js';
 import {
   assemblyIsEmpty, assemblyToDefinition, conceptStripHtml,
-  extractDrawRich, filterChipsHtml, makePerson, makeScene,
+  extractDrawRich, makePerson, makeScene,
   quickFilterHtml, ratingStarsHtml, splitTags,
 } from '../widgets.js';
 import { refresh } from '../core/router.js';
@@ -13,9 +13,7 @@ import {
   adoptDrawToAssembly, applySlotLockToAssembly,
   asmSummaryText, assemblyPanelHtml, saveAssembly,
 } from '../features/assembly.js';
-import { loadPortraits } from '../features/covers.js';
 import { commitAssemblyDrafts } from '../features/vocab.js';
-import { filterHintBoxHtml, filterPaneHtml, updateFilterHint } from '../features/filter.js';
 import {
   SAMPLERS, SCHEDULERS, ckptPoolKey, modelExtraFields,
   profileDraft, tuningBody, tuningWorkflowHtml,
@@ -54,15 +52,12 @@ function isEntryLockedInAsm(entry) {
 // ---------------- 抽卡台主框架 ----------------
 export function drawForm() {
   const f = state.form;
-  const mode = ['pool', 'concept', 'feel'].includes(f.filterMode) ? f.filterMode : 'pool';
   const lens = LENS_MODES.includes(f.drawLens) ? f.drawLens : 'inspire';
   const sel = (a, b) => String(a ?? '') === String(b ?? '') ? 'selected' : '';
-  const recipeOpts = state.recipes.map((r) =>
-    `<option value="${r.id}" ${sel(r.id, f.recipe_id)}>${esc(r.name)}</option>`).join('');
   const profileOpts = state.profiles.map((p) =>
     `<option value="${p.id}" ${sel(p.id, f.gen_profile_id)}>${esc(p.name)} · ${esc(p.checkpoint || '未设模型')}</option>`).join('');
 
-  const s3dAttr = f.stage3dMode === false ? 'off' : (f.stage3dWide ? 'wide' : 'on');
+  const s3dAttr = f.stage3dWide ? 'wide' : 'on';
   return `<div class="draw-shell" data-lens="${lens}" data-stage3d="${s3dAttr}">
     <aside class="draw-side">
     <div class="panel">
@@ -77,47 +72,19 @@ export function drawForm() {
           <input type="hidden" id="dCount" value="1">
         </div>
       </div>
-      <div class="panel-head" style="margin-top:12px"><h2>装配</h2>
+      <div class="panel-head" style="margin-top:12px"><h2>3D 空间装配</h2>
         <span class="sub">${asmSummaryText()}</span></div>
       ${assemblyPanelHtml()}
-      <details class="asm-alternate"${state.altOpen ? ' open' : ''}>
-        <summary>改用配方抽卡 · 保留原有配方与过滤</summary>
-        <div class="field" style="margin-top:10px"><span>配方</span><select id="dRecipe"><option value="" ${sel('', f.recipe_id)}>（不用配方 · 全池随机）</option>${recipeOpts}</select></div>
-        <div class="field picker" style="margin-top:12px">
-          <span>过滤 · 点选即可，无需打字</span>
-          <div class="filter-tabs">
-            <button type="button" class="chip hot${mode === 'pool' ? ' on' : ''}"
-              data-act="filter-mode" data-v="pool">按池 / tag</button>
-            <button type="button" class="chip hot${mode === 'concept' ? ' on' : ''}"
-              data-act="filter-mode" data-v="concept">看图选概念</button>
-            <button type="button" class="chip hot${mode === 'feel' ? ' on' : ''}"
-              data-act="filter-mode" data-v="feel">一句话找画师</button>
-          </div>
-          ${filterPaneHtml(mode)}
-          <div class="filter-chips" id="filterChips">${filterChipsHtml(f.filter)}</div>
-          <div id="filterHintBox">${filterHintBoxHtml()}</div>
-          <div class="row" style="margin-top:6px">
-            <button class="btn small" data-act="filter-clear">清空条件</button>
-            <span class="hint">已选条件在上方，点 × 删除</span>
-          </div>
-          <details class="advanced">
-            <summary>高级：手动编辑过滤表达式 / 查看当前值</summary>
-            <input type="text" id="dFilter" value="${esc(f.filter)}" placeholder="留空 = 全部卡池"
-              data-suggest="filter" data-suggest-append autocomplete="off" spellcheck="false">
-            <div class="hint">写法：<code>角色:fate</code> 只筛角色池；裸 <code>fate</code> 会筛掉所有不含它的池。填了过滤会<b>临时覆盖</b>配方槽位里的 filter。</div>
-          </details>
-        </div>
-      </details>
       <div class="field" style="margin-top:10px"><span>生成参数预设</span>
         <div class="row">
-          <select id="dProfile" style="flex:1;min-width:120px"><option value="" ${sel('', f.gen_profile_id)}>（跟随配方 / 默认）</option>${profileOpts}</select>
+          <select id="dProfile" style="flex:1;min-width:120px"><option value="" ${sel('', f.gen_profile_id)}>（默认参数）</option>${profileOpts}</select>
           <button class="btn small" data-act="tune-open">${state.tuning ? '收起调参' : '调参'}</button>
         </div>
         ${state.tuning ? tuningHtml() : ''}
       </div>
       ${assemblyIsEmpty(state.assembly) ? `<p class="hint warn-text" style="margin:8px 0 0">
-        装配全是「关闭」：这一抽会${state.form.recipe_id ? '按所选配方' : '从全部卡池随机'}执行。
-        想控制内容，点部位选词，或在右栏抽到的卡片上点「🔒 锁回」。</p>` : ''}
+        装配全是「关闭」：这一抽会从全部启用卡池随机执行。
+        想精确控制，点上方 3D 舞台槽位、转动镜头，或在右栏抽到的卡片上点「🔒 锁回」。</p>` : ''}
       <div class="row" style="margin-top:8px">
         <button class="btn small" data-act="gen-all" ${state.draws.length ? '' : 'disabled'}>本批全部生图</button>
         ${state.draws.length ? '<button class="btn small" data-act="draw-clear">清空结果</button>' : ''}
@@ -370,7 +337,7 @@ function renderOutfitWardrobe() {
           </details>
           <div class="quest-loadout" style="margin-top:8px">
             <span class="quest-loadout-k">关联概念代表图（悬停查看历史出图）</span>
-            ${conceptStripHtml(d.detail, state.conceptThumbMap)}
+            ${conceptStripHtml(d.detail)}
           </div>
           <footer class="quest-foot" style="margin-top:10px">
             <button class="btn small" data-act="copy" data-id="${d.id}">复制 prompt</button>
@@ -510,38 +477,27 @@ export async function saveTuning() {
   done(`参数已保存并应用：${saved.name} · ${saved.steps} 步 / CFG ${saved.cfg}`);
 }
 
-/** 把抽卡台表单当前值同步进 state，保留 filterMode / drawLens / bgTail 等扩展字段不丢失。 */
+/** 把抽卡台表单当前值同步进 state，保留 drawLens / bgTail / stage3dWide 等扩展字段不丢失。 */
 export function readDrawForm() {
   const get = (id) => $(id)?.value;
   if (get('#dPulls') === undefined) return;
   const prev = state.form || {};
   state.form = {
     ...prev,
-    recipe_id: get('#dRecipe') ?? prev.recipe_id,
     pulls: num(get('#dPulls'), 3),
     count: num(get('#dCount'), 1),
     seed: get('#dSeed') ?? '',
-    filter: get('#dFilter') ?? prev.filter,
     gen_profile_id: get('#dProfile') ?? prev.gen_profile_id,
   };
-  const poolEl = $('#dFilterPool');
-  if (poolEl) state.filterPool = poolEl.value;
   persistForm(state);
-  updateFilterHint();
-  const chips = $('#filterChips');
-  if (chips) chips.innerHTML = filterChipsHtml(state.form.filter);
 }
 
 export function restoreForm() {
   restoreFormState(state);
-  if (!['pool', 'concept', 'feel'].includes(state.form.filterMode)) {
-    state.form.filterMode = 'pool';
-  }
   if (!LENS_MODES.includes(state.form.drawLens)) {
     state.form.drawLens = 'inspire';
   }
   if (state.form.bgTail === undefined) state.form.bgTail = true;
-  if (state.form.stage3dMode === undefined) state.form.stage3dMode = true;
 }
 
 export function questState(d) {
@@ -595,7 +551,7 @@ export function drawCard(d) {
       <div class="quest-loadout">
         <span class="quest-loadout-k">原始槽位明细${lockedN ? ` · ${lockedN} 项锁定` : ''}</span>
         <div class="tags">${chips || '<span class="hint">无槽位明细</span>'}</div>
-        ${conceptStripHtml(d.detail, state.conceptThumbMap)}
+        ${conceptStripHtml(d.detail)}
       </div>
     </details>
     <footer class="quest-foot">
@@ -746,23 +702,18 @@ export async function renderDraw() {
   if (state.tuning && $('#tName')) {
     state.tuneDraft = { ...(state.tuneDraft || {}), ...tuningBody(state) };
   }
-  const altEl = document.querySelector('details.asm-alternate');
-  if (altEl) state.altOpen = !!altEl.open;
   saveAssembly();
   detachStage3DBeforeSwap();
   view.innerHTML = drawForm();
-  if (state.form.stage3dMode !== false) {
-    mountAndSyncStage3D(state, {
-      onUserCameraChange: (cam, camTags, phase) => {
-        const res = applyLiveCameraToWorkspace(cam, camTags, phase, { saveAssembly, asmSummaryText });
-        if (res && res.extraCleaned) renderDraw();
-        return res;
-      },
-    });
-  }
+  mountAndSyncStage3D(state, {
+    onUserCameraChange: (cam, camTags, phase) => {
+      const res = applyLiveCameraToWorkspace(cam, camTags, phase, { saveAssembly, asmSummaryText });
+      if (res && res.extraCleaned) renderDraw();
+      return res;
+    },
+  });
   const nextSide = document.querySelector('.draw-side');
   if (nextSide && prevScroll > 0) nextSide.scrollTop = prevScroll;
-  loadPortraits().catch(() => {});
 }
 
 export async function restoreLastDraw() {
@@ -805,12 +756,12 @@ export async function doDraw({ generate = false } = {}) {
     ? assemblyToDefinition(state.assembly, { bgTail: f.bgTail !== false })
     : null;
   const body = {
-    recipe_id: useAssembly ? null : num(f.recipe_id, null),
+    recipe_id: null,
     definition: def,
     pulls: num(f.pulls, 3),
     count: 1,
     seed: num(f.seed, null),
-    filter: useAssembly ? '' : String(f.filter || '').trim(),
+    filter: '',
     gen_profile_id: num(f.gen_profile_id, null),
   };
   const facets = pickedFacetsPayload();
@@ -1078,7 +1029,6 @@ export const actions = {
     const g = btn.dataset.gender === 'male' ? 'male' : 'female';
     if (!state.assembly.people.length) state.assembly.people.push(makePerson(state.assembly.nextUid++, g));
     else state.assembly.people[0].gender = g;
-    state.assembly.tab = 'people';
     saveAssembly();
     await renderDraw();
     done(`已将 P1 性别修正为「${g === 'male' ? '男 (1boy)' : '女 (1girl)'}」，点抽卡即可按新人数重出`);

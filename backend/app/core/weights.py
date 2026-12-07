@@ -142,8 +142,3 @@ def strip_weights(text: str, *, min_w: float = 1.1, max_w: float = 5.0,
     for i, raw in enumerate(held):
         tmp = tmp.replace(f"{_HOLD_OPEN}{i}{_HOLD_CLOSE}", raw)
     return tmp
-
-
-def has_overweight(text: str, *, min_w: float = 1.1, max_w: float = 5.0) -> bool:
-    """是否含待清理的超重标记（用于统计，不依赖 strip_weights 的副作用）。"""
-    return bool(text) and strip_weights(text, min_w=min_w, max_w=max_w) != text

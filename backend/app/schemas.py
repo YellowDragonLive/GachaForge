@@ -7,10 +7,6 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class _Out(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-
 class PoolIn(BaseModel):
     slug: str = Field(min_length=1, max_length=160)
     name: str = Field(min_length=1, max_length=200)
@@ -33,27 +29,6 @@ class PoolItemIn(BaseModel):
     tags: str = ""
     weight: float = 1.0
     enabled: bool = True
-
-
-class PoolOut(_Out):
-    id: int
-    slug: str
-    name: str
-    kind: str
-    source: str
-    source_ref: str
-    enabled: bool
-    weight: float
-    item_count: int = 0
-
-
-class PoolItemOut(_Out):
-    id: int
-    pool_id: int
-    label: str
-    tags: str
-    weight: float
-    enabled: bool
 
 
 class Slot(BaseModel):
@@ -103,15 +78,6 @@ class RecipeIn(BaseModel):
     is_builtin: bool = False
 
 
-class RecipeOut(_Out):
-    id: int
-    name: str
-    definition_json: str
-    gen_profile_id: int | None
-    version: int
-    is_builtin: bool
-
-
 class GenProfileIn(BaseModel):
     # 带 id = 就地更新（允许改名）；不带 = 按名字 upsert（同名即更新，异名即新建）。
     # 之前没有 id，改预设名会被当成新预设，库里越积越多。
@@ -133,22 +99,6 @@ class GenProfileIn(BaseModel):
     # 不声明会被 Pydantic v2 静默丢弃（2026-11-16 踩过 free 字段的坑）。
     clip: str = ""
     vae: str = ""
-
-
-class GenProfileOut(_Out):
-    id: int
-    name: str
-    checkpoint: str
-    loras_json: str
-    steps: int
-    cfg: float
-    sampler: str
-    scheduler: str
-    width: int
-    height: int
-    positive: str
-    negative: str
-    workflow: str
 
 
 class DrawSessionIn(BaseModel):

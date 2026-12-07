@@ -8,7 +8,7 @@
 //   node scripts/ui_shot.mjs --steps s.json --out X   # 按步骤点选并逐屏截图
 //
 // 步骤文件是一个数组，按顺序执行：
-//   [{ "name": "c-locked", "js": "document.querySelector('.part[data-key=hair]').click()",
+//   [{ "name": "c-locked", "js": "document.querySelector('.s3d-rail-card[data-rail-key=hair]').click()",
 //      "wait": 1200, "sel": ".draw-side" }]
 //   sel 省略 = 整页；name 省略 = step1/step2…
 //
