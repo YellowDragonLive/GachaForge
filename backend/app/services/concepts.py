@@ -233,6 +233,7 @@ def refresh_covers(db: Session, image_id: int) -> int:
                        .where(ConceptImage.image_id == image_id)).all()
     for link in links:
         link.score = _score(image)
+    db.flush()  # SessionLocal 为 autoflush=False，必须先 flush 新分数再查最佳封面
     affected = {link.concept_id for link in links}
     for cid in affected:
         concept = db.get(Concept, cid)

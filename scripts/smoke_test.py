@@ -1050,6 +1050,29 @@ def main() -> int:
         check("抽卡结果画师槽自动携带 artist_info 与样图地址",
               any(it.get("artist_info") and it.get("thumb_url") for it in d0["detail"]))
 
+        # 验证 SessionLocal(autoflush=False) 下，给较早图片打 5 星能反超较新无分图成为概念封面
+        s_cov = c.post("/api/draw-sessions", json={
+            "pulls": 2, "seed": 99,
+            "definition": {
+                "fixed_head": "masterpiece", "count_tags": "1girl",
+                "slots": [{"pool": "画师", "free": "cover_race_artist", "group": "场景", "mode": "locked"}],
+            },
+        }).json()["data"]
+        c_dids = [x["id"] for x in s_cov["draws"]]
+        c.post("/api/jobs", json={"draw_ids": c_dids, "force": True})
+        for _ in range(40):
+            st_rows = c.get("/api/draws/status", params={"draw_ids": ",".join(map(str, c_dids))}).json()["data"]
+            if all(r.get("images") for r in st_rows):
+                older_img = st_rows[0]["images"][0]["id"]
+                newer_img = st_rows[1]["images"][0]["id"]
+                c.patch(f"/api/images/{older_img}", json={"rating": 5, "favorite": True})
+                cov_after = c.get("/api/concepts/cover", params={"key": "cover_race_artist"}).json()["data"]
+                check("给较早出图打 5 星必须立即反超较新无分图成为概念封面（autoflush 修复）",
+                      cov_after.get("image", {}).get("id") == older_img and older_img != newer_img,
+                      f"cover={cov_after.get('image', {}).get('id')} older={older_img} newer={newer_img}")
+                break
+            time.sleep(0.1)
+
         print("-- 清空重建与索引重建（方案 C 固定入口） --")
         reset_src = (ROOT / "scripts" / "reset_db.py").read_text(encoding="utf-8")
         rebuild_src = (ROOT / "scripts" / "rebuild_concepts.py").read_text(encoding="utf-8")
