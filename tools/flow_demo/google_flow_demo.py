@@ -271,6 +271,7 @@ def finalize_staged_download(
     dest_path: Path,
     expected_tier: str,
     expected_ratio: str,
+    strict_aspect: bool = True,
 ) -> ImageInspection:
     tier_cfg = DOWNLOAD_TIERS[normalize_download_tier(expected_tier)]
     try:
@@ -283,7 +284,7 @@ def finalize_staged_download(
             raise RuntimeError(
                 f"清晰度硬校验未通过: 期望 {expected_tier}（长边>={tier_cfg['min_long_edge']}px），实际仅 {insp.width}x{insp.height}"
             )
-        if not insp.passed_aspect:
+        if strict_aspect and not insp.passed_aspect:
             raise RuntimeError(
                 f"比例硬校验未通过: 期望 {expected_ratio}（{SUPPORTED_RATIOS[expected_ratio]:.3f}），实际 {insp.aspect_ratio:.3f}"
             )
@@ -780,14 +781,15 @@ async def generate_single_image_async(
                             return validate_media_id(cid)
 
             action, baseline_err_count, retries_used = evaluate_chat_error_retry(
-                baseline_err_count, int(snap["errCount"]), retries_used, max_retries=1
+                baseline_err_count, int(snap["errCount"]), retries_used, max_retries=3
             )
             if action == "retry":
                 try_btn = page.locator("flow-agent-panel button:has-text('Try again')").last
                 if await try_btn.count() > 0:
-                    log.warning("检测到 Flow 新增瞬时报错（计数=%d），自动重试...", baseline_err_count)
+                    log.warning("检测到 Flow 新增瞬时报错（计数=%d，重试 %d/3），等待 3s 后重试...", baseline_err_count, retries_used)
+                    await asyncio.sleep(3.0)
                     await try_btn.click()
-                    await asyncio.sleep(1.5)
+                    await asyncio.sleep(2.0)
                     continue
                 raise RuntimeError(f"Flow 生成返回错误且无重试按钮: {snap['chatTail'][-160:]}")
             if action == "fail":
@@ -808,6 +810,7 @@ async def download_media_by_id_async(
     dest_path: Path,
     tier: str = "4K",
     expected_ratio: str = "21:9",
+    strict_aspect: bool = True,
 ) -> ImageInspection:
     media_id = validate_media_id(media_id)
     tier = normalize_download_tier(tier)
@@ -883,6 +886,7 @@ async def download_media_by_id_async(
             dest_path=dest_path,
             expected_tier=tier,
             expected_ratio=expected_ratio,
+            strict_aspect=strict_aspect,
         )
     finally:
         staging_path.unlink(missing_ok=True)
@@ -1035,6 +1039,7 @@ async def run_batch_async(args: argparse.Namespace) -> int:
                             dest_path=item["dest"],
                             tier=item_tier,
                             expected_ratio=ratio,
+                            strict_aspect=not args.allow_any_ratio,
                         )
 
                         extra_downloads: dict[str, Any] = {}
@@ -1045,6 +1050,7 @@ async def run_batch_async(args: argparse.Namespace) -> int:
                                 dest_path=extra["dest"],
                                 tier=extra["tier"],
                                 expected_ratio=ratio,
+                                strict_aspect=not args.allow_any_ratio,
                             )
                             extra_downloads[extra["tier"]] = asdict(einsp)
 
@@ -1247,6 +1253,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_batch.add_argument("--concurrency", type=int, default=3, help="并发 Tab 数（1~4，默认 3）")
     p_batch.add_argument("--tier", default=None, help="覆盖 spec 中的默认下载清晰度（如 2K / 4K）")
     p_batch.add_argument("--thinking", default=None, help="覆盖 spec 中的思考深度（Low / Medium / High）")
+    p_batch.add_argument("--allow-any-ratio", action="store_true", help="允许 Agent 遵循提示词内自定义比例（仍强制校验长边分辨率）")
     p_batch.add_argument("--timeout", type=int, default=180)
     p_batch.add_argument("--headed", action="store_true", help="显示浏览器窗口（默认静默 headless）")
     p_batch.set_defaults(func=cmd_batch)
