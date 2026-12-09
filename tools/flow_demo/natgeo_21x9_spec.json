@@ -1,0 +1,35 @@
+{
+  "project": "https://flow.google.com/project/d98e8af7-6679-4a11-ae1d-8b609ee9be84",
+  "out_dir": "../../data/flow_demo_natgeo_21x9",
+  "model": "Nano Banana 3",
+  "ratio": "21:9",
+  "tier": "4K",
+  "thinking": "High",
+  "items": [
+    {
+      "id": "natgeo_01_lofoten_aurora",
+      "title": "挪威罗弗敦 · 蓝调极光雪山峡湾",
+      "existing_media_id": "3ea46976-4d44-41b6-b997-d629029c3cd8",
+      "filename": "01_lofoten_aurora_4k.jpg",
+      "tier": "4K",
+      "extra_tiers": [
+        { "tier": "2K", "filename": "01_lofoten_aurora_2k.jpg" }
+      ],
+      "prompt": "Generate an ultra-wide 21:9 National Geographic landscape photograph: jagged snow-capped peaks of Lofoten Norway rising above a mirror-still arctic fjord at twilight, vivid emerald and violet aurora borealis across a starry sky, warm glowing wooden cabins along the rocky shore, medium format documentary photography, tack-sharp detail, no text."
+    },
+    {
+      "id": "natgeo_02_patagonia_fitzroy",
+      "title": "巴塔哥尼亚菲茨罗伊峰 · 日照金山与冰川湖",
+      "filename": "02_patagonia_fitzroy_4k.jpg",
+      "tier": "4K",
+      "prompt": "Generate 1 ultra-wide 21:9 National Geographic landscape photograph of Mount Fitz Roy in Patagonia Argentina at dramatic golden alpenglow sunrise, towering granite spires glowing fiery crimson and gold against deep cobalt morning sky with lenticular clouds, pristine turquoise glacial lake Laguna de los Tres in the foreground reflecting the jagged peaks with crisp ice floes and weathered alpine boulders, shot on Hasselblad X2D 100C medium format camera with 24mm lens, hyper-detailed rock striations and water ripples, authentic documentary color grading, zero text, zero watermark."
+    },
+    {
+      "id": "natgeo_03_canyon_milkyway",
+      "title": "犹他红岩大峡谷 · 银河拱桥与星夜",
+      "filename": "03_canyon_milkyway_4k.jpg",
+      "tier": "4K",
+      "prompt": "Generate 1 ultra-wide 21:9 National Geographic astrophotography panorama over the vast terraced red sandstone cliffs and winding river bend of Canyonlands Utah at moonless midnight, a monumental crystal-clear Milky Way galactic arch spanning the entire ultra-wide frame with luminous nebulae and millions of pinpoint stars, subtle warm golden horizon airglow illuminating the layered canyon mesas and deep carved valleys below, shot on full-frame astro-modified camera with 14mm f/1.8 lens, tack-sharp foreground desert textures and crisp starfield, natural National Geographic documentary tones, zero text, zero watermark."
+    }
+  ]
+}
